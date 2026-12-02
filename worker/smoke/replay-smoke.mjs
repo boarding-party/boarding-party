@@ -23,7 +23,8 @@ const secret = 'S3cret pass!';
 let claimSecrets = false; // whether the claim names a secrets URL (older directors do not)
 const login = `<!doctype html><title>sign in</title>
 <label>Password <input id="p" type="password" oninput="document.getElementById('s').textContent = this.value === ${JSON.stringify(secret).replace(/"/g, "'")} ? 'right' : 'wrong'"></label>
-<p id="s" data-testid="said">empty</p>`;
+<p id="s" data-testid="said">empty</p>
+<label>Nickname <input id="nick"></label>`;
 let journeyResume = null;
 const srv = http.createServer((req, res) => {
   const chunks = [];
@@ -183,6 +184,15 @@ if (r.code !== 0 || r.res?.status !== 'passed') fail('self mode did not type the
 r = await run(['--journey', signsIn, '--self'], { BP_SECRETS: join(dir, 'none.json') });
 if (r.res?.status !== 'failed') fail('with no secrets the password was still typed: ' + r.out);
 if (r.out.includes(secret)) fail('the password showed in the output');
+const leaks = join(dir, 'leaks.mjs');
+writeFileSync(leaks, `export default async function journey({ page, bp }) {
+  await bp.step('Type it in the open', async () => {
+    await page.goto('${base}/login');
+    await page.getByLabel('Nickname').fill('BP_LOGIN_PASSWORD');
+  });
+}`);
+r = await run(['--journey', leaks, '--self'], { BP_SECRETS: secretsFile });
+if (r.res?.status !== 'failed' || !/password field/.test(r.res?.error || '')) fail('the password was typed into a text field: ' + r.out);
 journeyCode = readFileSync(signsIn, 'utf8');
 claimSecrets = true;
 r = await claimed();

@@ -26,10 +26,16 @@ for (const [from, want] of targets) {
 }
 
 src += `
-// A secret (the persona's login password) goes in as one fill: typed key by
-// key, the trace would hold it one character per action, beyond any scrub.
+// A secret (the persona's login password) goes only into a password field,
+// so a page cannot talk the persona into typing it where the page shows or
+// sends it, and as one fill: typed key by key, the trace would hold it one
+// character per action, beyond any scrub.
 globalThis.__bpHumanType = async (locator, value, opts, isSecret) => {
-  if (isSecret) return locator.fill(value, opts);
+  if (isSecret) {
+    const type = await locator.evaluate((e) => (e.tagName === "INPUT" ? e.type : ""), undefined, opts).catch(() => "");
+    if (type !== "password") throw new Error("the login password goes only into a password field");
+    return locator.fill(value, opts);
+  }
   const typeable = ["text", "email", "password", "search", "tel", "url", "number"];
   const kind = await locator
     .evaluate((e) => (e.isContentEditable || e.tagName === "TEXTAREA" ? "text" : e.type || "text"), undefined, opts)

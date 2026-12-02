@@ -30,6 +30,7 @@ const secret = 'S3cret pass!';
 const login = `<!doctype html><title>sign in</title>
 <label>Password <input id="p" type="password" oninput="document.getElementById('s').textContent = this.value === ${JSON.stringify(secret).replace(/"/g, "'")} ? 'password right' : 'password wrong'"></label>
 <p id="s">password empty</p>
+<label>Nickname <input id="nick"></label>
 <label>Screenshot <input id="f" type="file" onchange="this.files[0].arrayBuffer().then((b) => { const u = new Uint8Array(b); document.getElementById('g').textContent = 'got ' + this.files[0].name + (u[1] === 0x50 && u[2] === 0x4e && u[3] === 0x47 ? ' png' : ' not png'); })"></label>
 <p id="g">got nothing</p>`;
 const srv = http.createServer((req, res) => {
@@ -191,6 +192,12 @@ if (!snap.text.includes('password right')) fail('the page did not get the passwo
 if ((typedPw.text + snap.text).includes(secret)) fail('the password showed in a tool reply');
 // Typed key by key, the trace would hold the password one character per
 // action, which no scrub can find: a secret goes in as one fill.
+// The real password goes only into a password field: a page that talks the
+// persona into typing the word into a text field gets nothing.
+const intoText = await pw.call('browser_type', { element: 'Nickname', target: ref('textbox "Nickname"'), text: 'BP_LOGIN_PASSWORD' });
+if (!intoText.error) fail('the password was typed into a text field');
+const nick = await pw.call('browser_run_code_unsafe', { code: "async (page) => 'nick=' + await page.locator('#nick').inputValue()" });
+if (nick.text.includes(secret)) fail('the password reached a text field');
 if ((await pw.call('browser_stop_tracing', {})).error) fail('could not stop tracing');
 const traced = readdirSync(join(ws, 'out', 'traces')).filter((f) => f.endsWith('.trace')).map((f) => readFileSync(join(ws, 'out', 'traces', f), 'utf8')).join('');
 if (!traced) fail('no trace written');

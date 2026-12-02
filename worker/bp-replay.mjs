@@ -371,7 +371,8 @@ function hideSecrets(text, secrets) {
 
 // typeSecrets makes fill (on a locator or the page) type a secret's value
 // where the journey gives its name, as browser_type does in AI runs. A
-// secret goes in as one plain fill, never key by key: typed by keys the
+// secret goes only into a password field, and in as one plain fill, never
+// key by key: typed by keys the
 // trace would hold it a character per action, beyond any scrub. A journey
 // that types the login password's name with no password loaded fails with
 // that reason, not as a sign-in bug on the site.
@@ -387,15 +388,21 @@ function typeSecrets(page, secrets) {
     loc.__bpSecrets = true;
     const fill = loc.fill;
     const raw = loc.__bpRawFill || fill;
-    loc.fill = function (value, options) {
+    loc.fill = async function (value, options) {
       const v = swap(value);
-      return v !== value ? raw.call(this, v, options) : fill.call(this, value, options);
+      if (v === value) return fill.call(this, value, options);
+      await passwordField(this, options);
+      return raw.call(this, v, options);
     };
   }
   const pg = Object.getPrototypeOf(page);
   if (!pg.__bpSecrets) {
     pg.__bpSecrets = true;
-    const fill = pg.fill;
-    pg.fill = function (selector, value, options) { return fill.call(this, selector, swap(value), options); };
+    pg.fill = function (selector, value, options) { return this.locator(selector).fill(value, options); };
   }
+}
+
+async function passwordField(locator, options) {
+  const type = await locator.evaluate((e) => (e.tagName === 'INPUT' ? e.type : ''), undefined, options).catch(() => '');
+  if (type !== 'password') throw new Error('the login password goes only into a password field');
 }
