@@ -27,6 +27,18 @@ func (s *server) getProfile(w http.ResponseWriter, r *http.Request) {
 	w.Write(state)
 }
 
+// getSecrets serves what the run's browser swaps in for the words the agent
+// types (runs.Service.Secrets), as a JSON object; {} when there are none.
+func (s *server) getSecrets(w http.ResponseWriter, r *http.Request) {
+	sec, err := s.svc.Secrets(r.PathValue("token"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, sec)
+}
+
 // putProfile keeps the run's browser storage state for the persona's next run.
 func (s *server) putProfile(w http.ResponseWriter, r *http.Request) {
 	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, runs.MaxProfileBytes))

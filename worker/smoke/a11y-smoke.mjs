@@ -3,7 +3,7 @@
 // use (bp-gate), and the run's Playwright MCP config carries them all
 // (bp-pw-setup), eyesight included.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -167,6 +167,21 @@ const px = await pg.evaluate(async (b64) => {
 }, shot.toString('base64'));
 await browser.close();
 if (!(px[0] === px[1] && px[1] === px[2])) fail('achromatopsia left colour in the screenshot: ' + px);
+
+// The login password: bp-pw-setup puts the secrets file bp-browser fetched
+// into the config, where browser_type and browser_fill_form swap a secret's
+// name for its value. The config then holds the password: owner-only, and
+// never in the settings file bp-replay reads. Anything not a NAME: text
+// pair is dropped; without a file there are no secrets.
+const sout = mkdtempSync(join(tmpdir(), 'bp-pw-setup-'));
+const sfile = join(sout, 'secrets.json');
+writeFileSync(sfile, JSON.stringify({ BP_LOGIN_PASSWORD: 'S3cret pass!', lower: 'x', BP_EMPTY: '', BP_NUM: 3 }));
+const ssetup = spawn('node', [here('../bp-pw-setup.mjs'), `--out=${sout}`, `--secrets=${sfile}`, `--base=${here('../pw-config.json')}`], { stdio: ['ignore', 'inherit', 'inherit'] });
+if (await new Promise((r) => ssetup.on('exit', r)) !== 0) fail('bp-pw-setup with secrets failed');
+eq(JSON.parse(readFileSync(join(sout, 'pw-config.json'), 'utf8')).secrets, { BP_LOGIN_PASSWORD: 'S3cret pass!' }, 'config secrets');
+eq(statSync(join(sout, 'pw-config.json')).mode & 0o777, 0o600, 'config file mode');
+if (readFileSync(join(sout, 'settings.json'), 'utf8').includes('S3cret')) fail('the password reached the settings file');
+if ('secrets' in cfg) fail('a config made without a secrets file has secrets');
 
 console.log('a11y ok');
 process.exit(0);

@@ -52,6 +52,12 @@ func TestRunPromptExplainsGivenLogin(t *testing.T) {
 	if p := Prompt(store.Run{}); !strings.Contains(p, "If identity has a username, the owner made that account for you: sign in with identity.username and identity.password") {
 		t.Error("prompt does not say how to use a login the owner gave")
 	}
+	p := Prompt(store.Run{})
+	for _, want := range []string{"identity.password is then the word BP_LOGIN_PASSWORD", "type that word exactly", "fill('BP_LOGIN_PASSWORD')"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt does not say %q", want)
+		}
+	}
 }
 
 func TestPromptTeachesGenerators(t *testing.T) {

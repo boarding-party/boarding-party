@@ -191,6 +191,19 @@ func run() error {
 		cfg.DirectorURL = defaultDirectorURL(cfg.Namespace)
 	}
 
+	// The root filesystem is read-only: temporary files (uploads being
+	// scrubbed of secrets) go on the data volume. Each is unlinked as soon
+	// as it is made, so emptying the folder at start only clears a crash's.
+	if !filepath.IsAbs(cfg.Data) {
+		return fmt.Errorf("-data must be an absolute path, got %q", cfg.Data)
+	}
+	tmp := filepath.Join(cfg.Data, "tmp")
+	os.RemoveAll(tmp)
+	if err := os.MkdirAll(tmp, 0o700); err != nil {
+		return fmt.Errorf("temp dir: %w", err)
+	}
+	os.Setenv("TMPDIR", tmp)
+
 	st, err := store.Open(filepath.Join(cfg.Data, "boardingparty.db"))
 	if err != nil {
 		return fmt.Errorf("store: %w", err)

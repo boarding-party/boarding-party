@@ -377,7 +377,7 @@ func newServer(svc *runs.Service, st *store.Store, directorURL, token string, ma
 				}
 				for _, pe := range role.Personas {
 					if pe.Name == r.Persona {
-						a.Persona.Traits, a.Persona.Identity = pe.Traits, pe.Identity
+						a.Persona.Traits, a.Persona.Identity = pe.Traits, project.MaskIdentity(pe)
 						a.Persona.Profile, a.Persona.Guidance = pe.Profile.Labels(), pe.Profile.Guidance()
 					}
 				}

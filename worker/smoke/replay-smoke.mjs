@@ -3,7 +3,7 @@
 // against a local page and a fake director.
 import http from 'node:http';
 import { spawn } from 'node:child_process';
-import { writeFileSync, mkdtempSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -19,6 +19,11 @@ const token = 'a'.repeat(64);
 const claims = new Set(); // one-time claims not yet spent
 const helpers = new Set(); // live screen and console PUTs seen
 let journeyCode = '';
+const secret = 'S3cret pass!';
+let claimSecrets = false; // whether the claim names a secrets URL (older directors do not)
+const login = `<!doctype html><title>sign in</title>
+<label>Password <input id="p" type="password" oninput="document.getElementById('s').textContent = this.value === ${JSON.stringify(secret).replace(/"/g, "'")} ? 'right' : 'wrong'"></label>
+<p id="s" data-testid="said">empty</p>`;
 let journeyResume = null;
 const srv = http.createServer((req, res) => {
   const chunks = [];
@@ -27,6 +32,8 @@ const srv = http.createServer((req, res) => {
     const body = Buffer.concat(chunks);
     const path = req.url;
     if (req.method === 'GET' && path === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(page); }
+    if (req.method === 'GET' && path === '/login') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(login); }
+    if (req.method === 'GET' && path === `/secrets/${token}`) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ BP_LOGIN_PASSWORD: secret })); }
     if (req.method === 'GET' && path === `/journey/${token}`) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ code: journeyCode, ...(journeyResume ? { resume: journeyResume } : {}) }));
@@ -37,7 +44,7 @@ const srv = http.createServer((req, res) => {
       if (req.method !== 'POST' || !claims.delete(code)) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ journey: `/journey/${token}`, report: `/replay/${token}`, upload: `/artifacts/${token}/`,
-        profile: `/profile/${token}`, live: `/live/${token}`, console: `/console/${token}` }));
+        profile: `/profile/${token}`, live: `/live/${token}`, console: `/console/${token}`, ...(claimSecrets ? { secrets: `/secrets/${token}` } : {}) }));
     }
     if (req.method === 'PUT' && (path === `/live/${token}` || path === `/console/${token}`)) helpers.add(path.split('/')[1]);
     got[req.method + ' ' + path.replace(token, 'TOKEN')] = body;
@@ -156,6 +163,33 @@ if (rep.status !== 'passed' || rep.seed !== 11) fail('run mode report: ' + repor
 if (!Object.keys(got).some((k) => k.startsWith('PUT /artifacts/TOKEN/') && k.endsWith('.webm'))) fail('no video uploaded: ' + Object.keys(got));
 if (!got['PUT /artifacts/TOKEN/trace.zip']) fail('no trace uploaded');
 if (!got['PUT /profile/TOKEN']) fail('profile not saved back');
+
+// The login password: the journey types its name, BP_LOGIN_PASSWORD, and the
+// page gets the owner's password, from the file bp-browser fetched in an AI
+// run or from the claim's secrets URL in a replay. With none, the name goes
+// in as typed.
+const signsIn = join(dir, 'signs-in.mjs');
+writeFileSync(signsIn, `export default async function journey({ page, bp, expect }) {
+  await bp.step('Sign in', async () => {
+    await page.goto('${base}/login');
+    await page.getByLabel('Password').fill('BP_LOGIN_PASSWORD');
+    await expect(page.getByTestId('said')).toHaveText('right');
+  });
+}`);
+const secretsFile = join(dir, 'secrets.json');
+writeFileSync(secretsFile, JSON.stringify({ BP_LOGIN_PASSWORD: secret }));
+r = await run(['--journey', signsIn, '--self'], { BP_SECRETS: secretsFile });
+if (r.code !== 0 || r.res?.status !== 'passed') fail('self mode did not type the login password: ' + r.out);
+r = await run(['--journey', signsIn, '--self'], { BP_SECRETS: join(dir, 'none.json') });
+if (r.res?.status !== 'failed') fail('with no secrets the password was still typed: ' + r.out);
+if (r.out.includes(secret)) fail('the password showed in the output');
+journeyCode = readFileSync(signsIn, 'utf8');
+claimSecrets = true;
+r = await claimed();
+const signedIn = JSON.parse(got['PUT /replay/TOKEN'].toString());
+if (signedIn.status !== 'passed') fail('run mode did not type the login password: ' + JSON.stringify(signedIn));
+claimSecrets = false;
+journeyCode = passing;
 
 // A spent or unknown claim gives nothing: bp-replay stops with no report.
 for (const k of Object.keys(got)) delete got[k];

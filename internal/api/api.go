@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/boarding-party/boardingparty/internal/inbox"
 	"github.com/boarding-party/boardingparty/internal/live"
 	"github.com/boarding-party/boardingparty/internal/project"
+	scrub "github.com/boarding-party/boardingparty/internal/redact"
 	"github.com/boarding-party/boardingparty/internal/runs"
 	"github.com/boarding-party/boardingparty/internal/sched"
 	"github.com/boarding-party/boardingparty/internal/store"
@@ -149,6 +151,7 @@ func Worker(svc *runs.Service, maxBytes int64, hub *live.Hub) http.Handler {
 	mux.HandleFunc("GET /files/{token}/{name}", s.workerFile)
 	mux.HandleFunc("GET /profile/{token}", s.getProfile)
 	mux.HandleFunc("PUT /profile/{token}", s.putProfile)
+	mux.HandleFunc("GET /secrets/{token}", s.getSecrets)
 	mux.HandleFunc("GET /journey/{token}", s.getReplayCode)
 	mux.HandleFunc("PUT /replay/{token}", s.putReplay)
 	mux.HandleFunc("POST /claim/{code}", s.postClaim)
@@ -652,11 +655,63 @@ func (s *server) putArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := http.MaxBytesReader(w, r.Body, s.maxBytes)
+	secrets, err := s.svc.Secrets(r.PathValue("token"))
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if len(secrets) > 0 {
+		// A persona signed in with an owner's login typed its password into
+		// the browser, so traces hold it: swap it out before it is stored.
+		scrubbed, err := scrubUpload(r.PathValue("name"), body, secrets)
+		if err != nil {
+			var mbe *http.MaxBytesError
+			switch {
+			case errors.As(err, &mbe), errors.Is(err, scrub.ErrTooLarge):
+				http.Error(w, "too large", http.StatusRequestEntityTooLarge)
+			default:
+				fail(w, err)
+			}
+			return
+		}
+		defer scrubbed.Close()
+		body = scrubbed
+	}
 	if _, err := s.svc.Artifacts.Put(run.ID, r.PathValue("name"), body); err != nil {
 		fail(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusCreated)
+}
+
+// scrubUpload spools an upload to a temporary file, scrubs it of secrets
+// into another and returns that one, open at its start. The files are gone
+// once it is closed.
+func scrubUpload(name string, body io.Reader, secrets map[string]string) (io.ReadCloser, error) {
+	in, err := os.CreateTemp("", "bp-upload-*")
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	os.Remove(in.Name())
+	size, err := io.Copy(in, body)
+	if err != nil {
+		return nil, err
+	}
+	out, err := os.CreateTemp("", "bp-scrubbed-*")
+	if err != nil {
+		return nil, err
+	}
+	os.Remove(out.Name())
+	if err := scrub.Copy(out, name, in, size, secrets); err != nil {
+		out.Close()
+		return nil, err
+	}
+	if _, err := out.Seek(0, io.SeekStart); err != nil {
+		out.Close()
+		return nil, err
+	}
+	return out, nil
 }
 
 // putUsage takes a worker's running token total for its run.

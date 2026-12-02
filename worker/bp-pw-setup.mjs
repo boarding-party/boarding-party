@@ -6,12 +6,17 @@
 // renders the journey the same way.
 //
 //   bp-pw-setup --out=DIR [--base=FILE] [--device=KEY] [--assistive=KEY] [--vision=KEY] [--display=KEY]
-//               [--locale=TAG] [--timezone=ZONE]
+//               [--locale=TAG] [--timezone=ZONE] [--secrets=FILE]
+//
+// FILE (from bp-browser) holds the persona's secrets, {"BP_LOGIN_PASSWORD":
+// "..."}: they go into the config, where browser_type and browser_fill_form
+// type a secret's value when given its name and hide it in what they return.
+// The config is then owner-only, and the settings file never has them.
 //
 // Writes DIR/pw-config.json, DIR/settings.json, DIR/env.sh (the language
 // environment bp-browser starts Playwright MCP in) and, for an eyesight
 // setting, DIR/bp-vision.cjs. Prints nothing on stdout.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { contextOptions, visionType, localeEnv, SETTINGS } from './bp-a11y.mjs';
@@ -53,5 +58,14 @@ if (type) {
 `);
   cfg.browser.initPage = [...(cfg.browser.initPage || []), init];
 }
-writeFileSync(join(opt.out, 'pw-config.json'), JSON.stringify(cfg));
+delete cfg.secrets;
+if (opt.secrets) {
+  let s = {};
+  try { s = JSON.parse(readFileSync(opt.secrets, 'utf8')); } catch (e) { console.error('bp-pw-setup: unreadable secrets file:', e.message); process.exit(1); }
+  const keep = Object.entries(s || {}).filter(([k, v]) => /^[A-Z][A-Z0-9_]*$/.test(k) && typeof v === 'string' && v !== '');
+  if (keep.length) cfg.secrets = Object.fromEntries(keep);
+}
+const cfgFile = join(opt.out, 'pw-config.json');
+writeFileSync(cfgFile, JSON.stringify(cfg), { mode: 0o600 });
+chmodSync(cfgFile, 0o600);
 writeFileSync(join(opt.out, 'settings.json'), JSON.stringify(settings));

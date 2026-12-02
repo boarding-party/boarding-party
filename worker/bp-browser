@@ -7,6 +7,7 @@ live=""
 files=""
 usage=""
 profile=""
+secretsurl=""
 device=""
 assistive=""
 vision=""
@@ -24,6 +25,7 @@ while [ "$n" -gt 0 ]; do
     --usage-url=*) usage="${a#--usage-url=}" ;;
     --console-url=*) consoleurl="${a#--console-url=}" ;;
     --profile-url=*) profile="${a#--profile-url=}" ;;
+    --secrets-url=*) secretsurl="${a#--secrets-url=}" ;;
     --bp-device=*) device="${a#--bp-device=}" ;;
     --bp-assistive=*) assistive="${a#--bp-assistive=}" ;;
     --bp-vision=*) vision="${a#--bp-vision=}" ;;
@@ -107,6 +109,25 @@ if [ -n "$profile" ]; then
   fi
 fi
 
+# The persona's login password, {"BP_LOGIN_PASSWORD": "..."} or {}: the
+# agent types the name and Playwright MCP types the value (bp-pw-setup puts
+# it in the config). Owner-only, outside /workspace so the browser can never
+# attach it, and kept for bp-replay --self. Without it a persona with a login
+# types the name, fails to sign in and reports a bug that is not there, so a
+# failed fetch stops here.
+rm -f /tmp/bp-secrets.json /tmp/.bp-secrets.part
+secretsfile=""
+if [ -n "$secretsurl" ]; then
+  if (umask 077; curl -fsS --retry 2 --max-time 10 -o /tmp/.bp-secrets.part "$secretsurl" 2>>/tmp/bp-secrets.log); then
+    mv -f /tmp/.bp-secrets.part /tmp/bp-secrets.json
+    secretsfile=/tmp/bp-secrets.json
+  else
+    rm -f /tmp/.bp-secrets.part
+    echo "bp-browser: could not fetch the persona's login password; see /tmp/bp-secrets.log" >&2
+    exit 1
+  fi
+fi
+
 # tiny's egress proxy, when on, arrives as HTTPS_PROXY/NO_PROXY. Hand it to
 # Chromium explicitly rather than rely on Chromium reading the environment,
 # so every page request goes through the fence and its refusals are logged.
@@ -122,7 +143,7 @@ fi
 # that is not the persona's would make every finding misleading, so a failed
 # setup stops here rather than starting a default browser.
 if ! node /opt/bp/bp-pw-setup.mjs --out=/tmp/bp-pw "--device=$device" "--assistive=$assistive" \
-    "--vision=$vision" "--display=$display" "--locale=$locale" "--timezone=$timezone" >>/tmp/bp-pw-setup.log 2>&1; then
+    "--vision=$vision" "--display=$display" "--locale=$locale" "--timezone=$timezone" "--secrets=$secretsfile" >>/tmp/bp-pw-setup.log 2>&1; then
   echo "bp-browser: could not set up the persona's browser; see /tmp/bp-pw-setup.log" >&2
   exit 1
 fi

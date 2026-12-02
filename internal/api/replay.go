@@ -121,7 +121,7 @@ func (s *server) postClaim(w http.ResponseWriter, r *http.Request) {
 	t := run.Token
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]string{"journey": "/journey/" + t, "report": "/replay/" + t,
-		"upload": "/artifacts/" + t + "/", "profile": "/profile/" + t, "live": "/live/" + t, "console": "/console/" + t})
+		"upload": "/artifacts/" + t + "/", "profile": "/profile/" + t, "secrets": "/secrets/" + t, "live": "/live/" + t, "console": "/console/" + t})
 }
 
 // messageLinks is every http(s) link of a message, from its HTML and its

@@ -337,6 +337,7 @@ func (t *Tiny) browserArgs(r store.Run, p project.Project) []string {
 		"--files-url=" + t.DirectorURL + "/files/" + r.Token + "/",
 		"--usage-url=" + t.DirectorURL + "/usage/" + r.Token,
 		"--profile-url=" + t.DirectorURL + "/profile/" + r.Token,
+		"--secrets-url=" + t.DirectorURL + "/secrets/" + r.Token,
 		"--console-url=" + t.DirectorURL + "/console/" + r.Token,
 		"--headless", "--isolated", "--no-sandbox", "--browser=chromium", "--output-dir=/workspace/out"}
 	return append(append(args, settingArgs("--bp-", r, p)...), "--caps=devtools,storage")

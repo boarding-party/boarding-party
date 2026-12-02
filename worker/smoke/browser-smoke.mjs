@@ -4,7 +4,10 @@
 // javascript: URL), types into the focused field, and the page sees reduced
 // motion, in the project's language and time zone. A zoomed UK persona with no colour vision gets a 200% layout and grey
 // screenshots. Both record video at the CSS viewport, not Playwright MCP's
-// 800 px default, with the page filling the frame.
+// 800 px default, with the page filling the frame. A persona with a login
+// types its password by name and the page gets the value, which never shows
+// in what the tools return; it can screenshot the page into /workspace/files
+// and attach that, but never the password file.
 import http from 'node:http';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
@@ -23,7 +26,17 @@ document.getElementById('m').textContent = matchMedia('(prefers-reduced-motion: 
 document.getElementById('w').textContent = 'width ' + innerWidth;
 document.getElementById('l').textContent = 'speaks ' + navigator.language + ' in ' + Intl.DateTimeFormat().resolvedOptions().timeZone + ', dates ' + new Date(Date.UTC(2026, 10, 3, 12)).toLocaleDateString();
 </script>`;
-const srv = http.createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(page); });
+const secret = 'S3cret pass!';
+const login = `<!doctype html><title>sign in</title>
+<label>Password <input id="p" type="password" oninput="document.getElementById('s').textContent = this.value === ${JSON.stringify(secret).replace(/"/g, "'")} ? 'password right' : 'password wrong'"></label>
+<p id="s">password empty</p>
+<label>Screenshot <input id="f" type="file" onchange="this.files[0].arrayBuffer().then((b) => { const u = new Uint8Array(b); document.getElementById('g').textContent = 'got ' + this.files[0].name + (u[1] === 0x50 && u[2] === 0x4e && u[3] === 0x47 ? ' png' : ' not png'); })"></label>
+<p id="g">got nothing</p>`;
+const srv = http.createServer((req, res) => {
+  if (req.url === '/secrets/tk') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ BP_LOGIN_PASSWORD: secret })); }
+  if (req.url === '/secrets/gone') { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(req.url === '/login' ? login : page);
+});
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${srv.address().port}/`;
 
@@ -162,6 +175,40 @@ const red = await pg.evaluate(async (b64) => {
 }, png.toString('base64'));
 await browser.close();
 if (red > 0) fail(`${red} red pixels in a screenshot with no colour vision`);
+
+// The login password and a screenshot attached in the site. The browser's
+// working folder is the workspace, as in the image (WORKDIR /workspace).
+const ws = process.env.BP_WORKSPACE || '/workspace';
+const pw = await session([`--secrets-url=${url}secrets/tk`], ws);
+if ((await pw.call('browser_navigate', { url: url + 'login' })).error) fail('could not open the sign-in page');
+snap = await pw.call('browser_snapshot', {});
+const ref = (label) => (new RegExp(label + '[^\\n]*\\[ref=(e\\d+)\\]').exec(snap.text) || [])[1];
+if ((await pw.call('browser_start_tracing', {})).error) fail('could not start tracing');
+const typedPw = await pw.call('browser_type', { element: 'Password', target: ref('textbox "Password"'), text: 'BP_LOGIN_PASSWORD' });
+if (typedPw.error) fail('typing the password failed: ' + typedPw.text);
+snap = await pw.call('browser_snapshot', {});
+if (!snap.text.includes('password right')) fail('the page did not get the password: ' + snap.text.slice(0, 800));
+if ((typedPw.text + snap.text).includes(secret)) fail('the password showed in a tool reply');
+// Typed key by key, the trace would hold the password one character per
+// action, which no scrub can find: a secret goes in as one fill.
+if ((await pw.call('browser_stop_tracing', {})).error) fail('could not stop tracing');
+const traced = readdirSync(join(ws, 'out', 'traces')).filter((f) => f.endsWith('.trace')).map((f) => readFileSync(join(ws, 'out', 'traces', f), 'utf8')).join('');
+if (!traced) fail('no trace written');
+if (traced.includes('"method":"type"')) fail('the password was typed key by key into the trace');
+const shotPw = await pw.call('browser_take_screenshot', { filename: ws + '/files/shot-1.png' });
+if (shotPw.error) fail('could not save a screenshot to the files folder: ' + shotPw.text);
+const choose = await pw.call('browser_click', { element: 'Screenshot', target: ref('button "Screenshot"') || ref('Screenshot') });
+if (choose.error) fail('could not open the file chooser: ' + choose.text);
+const leak = await pw.call('browser_file_upload', { paths: ['/tmp/bp-secrets.json'] });
+if (!leak.error) fail('the password file could be attached');
+const up = await pw.call('browser_file_upload', { paths: [ws + '/files/shot-1.png'] });
+if (up.error) fail('could not attach the screenshot: ' + up.text);
+snap = await pw.call('browser_snapshot', {});
+if (!snap.text.includes('got shot-1.png png')) fail('the site did not get the screenshot: ' + snap.text.slice(0, 800));
+pw.kill();
+// No password, no browser: a persona with a login would sign in wrong.
+const gone = spawnSync(process.env.BP_BROWSER || '/opt/bp/bp-browser', [`--secrets-url=${url}secrets/gone`, '--headless'], { cwd: ws, input: '', encoding: 'utf8', timeout: 60000 });
+if (gone.status === 0 || !/login password/.test(gone.stderr)) fail('a failed password fetch still started the browser: ' + gone.status + ' ' + gone.stderr);
 
 srv.close();
 console.log('browser ok');

@@ -22,11 +22,14 @@ for (const [from, want] of targets) {
     console.error(`humanise: expected ${want} of ${JSON.stringify(from)}, found ${got}`);
     process.exit(1);
   }
-  src = src.replaceAll(from, "await globalThis.__bpHumanType(locator3, secret.value, tab2.actionTimeoutOptions);");
+  src = src.replaceAll(from, "await globalThis.__bpHumanType(locator3, secret.value, tab2.actionTimeoutOptions, secret.isSecret);");
 }
 
 src += `
-globalThis.__bpHumanType = async (locator, value, opts) => {
+// A secret (the persona's login password) goes in as one fill: typed key by
+// key, the trace would hold it one character per action, beyond any scrub.
+globalThis.__bpHumanType = async (locator, value, opts, isSecret) => {
+  if (isSecret) return locator.fill(value, opts);
   const typeable = ["text", "email", "password", "search", "tel", "url", "number"];
   const kind = await locator
     .evaluate((e) => (e.isContentEditable || e.tagName === "TEXTAREA" ? "text" : e.type || "text"), undefined, opts)

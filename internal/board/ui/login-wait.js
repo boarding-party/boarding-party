@@ -26,7 +26,8 @@ export function LoginWaitCard({ run, wait, onSaved }) {
     <form class="card loginwait" onSubmit=${save}>
       <h2>Waiting for a login: ${wait.login}</h2>
       <p class="small">${run.persona} needs an account it can't make itself${wait.note ? html`, to ${wait.note}` : ''}.
-        Give one and the run carries on within a minute. Personas of this kind use it from now on.</p>
+        Give one and the run carries on within a minute. Personas of this kind use it from now on.
+        The AI is never given the password: the browser types it in. Use a test account.</p>
       ${done ? html`<div class="note ok" role="status">Saved. The run carries on shortly.</div>` : html`
         <div class="row loginrow">
           <input aria-label="Username or email" placeholder="Username or email" value=${username} autocomplete="off" spellcheck=${false}

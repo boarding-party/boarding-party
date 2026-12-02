@@ -27,7 +27,7 @@ func TestClaimGivesReplayItsPathsOnce(t *testing.T) {
 		t.Fatalf("claim = %d %s", resp.StatusCode, body)
 	}
 	want := map[string]string{"journey": "/journey/" + r.Token, "report": "/replay/" + r.Token, "upload": "/artifacts/" + r.Token + "/",
-		"profile": "/profile/" + r.Token, "live": "/live/" + r.Token, "console": "/console/" + r.Token}
+		"profile": "/profile/" + r.Token, "secrets": "/secrets/" + r.Token, "live": "/live/" + r.Token, "console": "/console/" + r.Token}
 	for k, v := range want {
 		if paths[k] != v {
 			t.Errorf("paths[%s] = %q, want %q", k, paths[k], v)

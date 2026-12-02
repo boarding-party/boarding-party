@@ -11,7 +11,7 @@
 //   bp-replay --claim-url URL [--seed N] [SETTINGS]
 //     A replay run: spends its one-time claim for the run's URLs, fetches
 //     the code (and, after a wait, where to resume), restores the persona's
-//     browser, runs, uploads the evidence, saves the browser back and PUTs
+//     browser and its login password, runs, uploads the evidence, saves the browser back and PUTs
 //     the result. A bp.waitFor past the resume point ends it with status
 //     waiting.
 //
@@ -26,8 +26,12 @@
 // live in this process's memory and reach the live screen and the console
 // recorder on their stdin. The journey runs in a child process given only
 // paths. Logs go to stderr (never a URL); stdout carries only the result line.
+//
+// Journeys type the persona's login password by its name, BP_LOGIN_PASSWORD
+// (the agent never sees the value); fill swaps in the value from the file
+// bp-browser fetched (self mode) or from the claim's secrets URL.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomInt } from 'node:crypto';
@@ -76,13 +80,14 @@ function seedOf(v) {
 
 // runChild runs the journey in a child process and returns its result. The
 // child gets only paths and plain options: no URL, no token.
-function runChild({ file, seed, settings = {}, outDir, profile, saveProfile, cdp, resume, today }) {
+function runChild({ file, seed, settings = {}, outDir, profile, saveProfile, cdp, resume, today, secrets }) {
   const args = [self, '--child', '--file', file, '--seed', String(seed), '--out', outDir];
   if (resume) args.push('--resume', resume);
   if (today) args.push('--today', today);
   for (const k of LOOK) if (settings[k] && settings[k] !== 'none') args.push('--' + k, settings[k]);
   if (profile) args.push('--profile', profile);
   if (saveProfile) args.push('--save-profile', saveProfile);
+  if (secrets) args.push('--secrets', secrets);
   if (cdp) args.push('--cdp', '1');
   const env = {};
   for (const k of ['PATH', 'HOME', 'LANG', 'LC_ALL', 'PLAYWRIGHT_BROWSERS_PATH', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy', 'BP_REPLAY_TIMEOUT_MS', 'BP_PW_ROOT']) {
@@ -109,7 +114,9 @@ async function selfMode() {
   const outDir = mkdtempSync(join(tmpdir(), 'bp-self-'));
   // What the command line gives wins, setting by setting.
   const settings = { ...readSettings(process.env.BP_SETTINGS || '/tmp/bp-pw/settings.json'), ...look };
-  const res = await runChild({ file: opts.journey, seed, settings, outDir });
+  const secretsFile = process.env.BP_SECRETS || '/tmp/bp-secrets.json';
+  const secrets = existsSync(secretsFile) ? secretsFile : '';
+  const res = await runChild({ file: opts.journey, seed, settings, outDir, secrets });
   process.stdout.write(JSON.stringify(res) + '\n');
   const want = opts['expect-fail-step'] ? Number(opts['expect-fail-step']) : 0;
   const proven = want ? res.status === 'failed' && res.step === want : res.status === 'passed' || res.status === 'waiting';
@@ -139,6 +146,8 @@ async function claim() {
     if (typeof paths[k] !== 'string') { log(`the claim gave no ${k} URL`); process.exit(1); }
     urls[k] = new URL(paths[k], u).href;
   }
+  // Optional: a director from before login passwords names none.
+  if (typeof paths.secrets === 'string') urls.secrets = new URL(paths.secrets, u).href;
   return urls;
 }
 
@@ -175,19 +184,31 @@ async function runMode() {
         writeFileSync(profile, Buffer.from(await pr.arrayBuffer()));
       } else if (pr.status !== 204) log(`no profile restored (HTTP ${pr.status})`);
     } catch { log('no profile restored'); }
+    // Without the password a journey that signs in fails at sign-in and
+    // reads as a site bug, so a failed fetch fails the replay instead.
+    let secrets = '';
+    if (urls.secrets) {
+      const sr = await fetch(urls.secrets);
+      if (!sr.ok) throw new Error(`could not fetch the login password (HTTP ${sr.status})`);
+      secrets = join(outDir, 'secrets.json');
+      writeFileSync(secrets, Buffer.from(await sr.arrayBuffer()), { mode: 0o600 });
+      chmodSync(secrets, 0o600);
+    }
     // The live screen and the console recorder attach over CDP, as in AI runs.
     helper('/opt/bp/bp-screen.mjs', urls.live);
     helper('/opt/bp/bp-console.mjs', urls.console);
     const saveProfile = join(outDir, 'profile-out.json');
     // The day the replay's chain began: a resumed replay draws the dates it drew before.
     const today = /^\d{4}-\d{2}-\d{2}$/.test(fetched.today || '') ? fetched.today : '';
-    res = await runChild({ file, seed, settings: look, outDir, profile, saveProfile, cdp: true, resume, today });
+    res = await runChild({ file, seed, settings: look, outDir, profile, saveProfile, cdp: true, resume, today, secrets });
     await uploadEvidence(outDir, urls.upload);
     if (existsSync(saveProfile)) {
       await put(urls.profile, readFileSync(saveProfile), 'application/json').catch((e) => log('profile not saved:', e.message));
     }
   } catch (e) {
     res = { status: 'failed', step: 0, error: String(e.message || e).slice(0, 2000), seed };
+  } finally {
+    rmSync(join(outDir, 'secrets.json'), { force: true });
   }
   try {
     await put(urls.report, JSON.stringify(res), 'application/json');
@@ -232,8 +253,10 @@ async function child() {
   const inputs = {};
   const started = Date.now();
   const result = { status: 'passed', seed, inputs };
+  const secrets = readSecrets(opts.secrets);
   const finish = (r) => {
     r.durationMs = Date.now() - started;
+    if (r.error) r.error = hideSecrets(r.error, secrets);
     writeFileSync(opts.result, JSON.stringify(r));
   };
 
@@ -273,6 +296,7 @@ async function child() {
     if (vision) await see(page); // before the journey's first step
     page.setDefaultTimeout(15000);
     humanise(page);
+    typeSecrets(page, secrets);
     const resume = opts.resume ? JSON.parse(readFileSync(opts.resume, 'utf8')) : undefined;
     const bp = lib.makeBp({ onFail: () => page.screenshot({ path: join(opts.out, 'failed-step.png') }), resume });
     const data = lib.makeData(seed, inputs, { today: opts.today || '' });
@@ -317,6 +341,7 @@ function humanise(page) {
   const fill = proto.fill;
   if (proto.__bpHumanised || typeof globalThis.__bpHumanType !== 'function') return;
   proto.__bpHumanised = true;
+  proto.__bpRawFill = fill;
   proto.fill = function (value, options) {
     // __bpHumanType clears with fill('') and falls back to fill for fields
     // with no keys to press (dates, ranges): those calls take the original.
@@ -324,4 +349,53 @@ function humanise(page) {
     this.__bpTyping = true;
     return globalThis.__bpHumanType(this, value, options).finally(() => { this.__bpTyping = false; });
   };
+}
+
+// readSecrets reads the persona's secrets file: a JSON object of names to
+// values. A missing or unreadable file gives none.
+function readSecrets(path) {
+  if (!path) return {};
+  try {
+    const o = JSON.parse(readFileSync(path, 'utf8'));
+    return Object.fromEntries(Object.entries(o).filter(([k, v]) => /^[A-Z][A-Z0-9_]*$/.test(k) && typeof v === 'string' && v !== ''));
+  } catch { return {}; }
+}
+
+function hideSecrets(text, secrets) {
+  let t = String(text);
+  for (const [name, value] of Object.entries(secrets)) {
+    for (const form of new Set([value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)])) t = t.split(form).join(name);
+  }
+  return t;
+}
+
+// typeSecrets makes fill (on a locator or the page) type a secret's value
+// where the journey gives its name, as browser_type does in AI runs. A
+// secret goes in as one plain fill, never key by key: typed by keys the
+// trace would hold it a character per action, beyond any scrub. A journey
+// that types the login password's name with no password loaded fails with
+// that reason, not as a sign-in bug on the site.
+function typeSecrets(page, secrets) {
+  const swap = (v) => {
+    if (typeof v !== 'string') return v;
+    if (Object.hasOwn(secrets, v)) return secrets[v];
+    if (v === 'BP_LOGIN_PASSWORD') throw new Error('this replay has no login password: the owner\'s login for this persona is missing or could not be fetched');
+    return v;
+  };
+  const loc = Object.getPrototypeOf(page.locator('body'));
+  if (!loc.__bpSecrets) {
+    loc.__bpSecrets = true;
+    const fill = loc.fill;
+    const raw = loc.__bpRawFill || fill;
+    loc.fill = function (value, options) {
+      const v = swap(value);
+      return v !== value ? raw.call(this, v, options) : fill.call(this, value, options);
+    };
+  }
+  const pg = Object.getPrototypeOf(page);
+  if (!pg.__bpSecrets) {
+    pg.__bpSecrets = true;
+    const fill = pg.fill;
+    pg.fill = function (selector, value, options) { return fill.call(this, selector, swap(value), options); };
+  }
 }
