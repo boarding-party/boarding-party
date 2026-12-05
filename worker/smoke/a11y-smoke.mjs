@@ -192,7 +192,7 @@ if (await new Promise((r) => gsetup.on('exit', r)) !== 0) fail('bp-pw-setup with
 const gcfg = JSON.parse(readFileSync(join(sout, 'pw-config.json'), 'utf8'));
 eq(gcfg.browser.contextOptions.httpCredentials, { ...siteGate, send: 'unauthorized' }, 'config basic auth');
 if (!gcfg.browser.contextOptions.isMobile) fail('basic auth dropped the device settings');
-eq(gcfg.secrets, { BP_SITE_PASSWORD: 'Gate pw' }, 'basic auth secrets');
+if ('secrets' in gcfg) fail('the site password is a typeable secret: ' + JSON.stringify(gcfg.secrets));
 if (readFileSync(join(sout, 'settings.json'), 'utf8').includes('Gate')) fail('the site password reached the settings file');
 writeFileSync(sfile, JSON.stringify({ httpCredentials: { username: 'gate', password: 'Gate pw' } }));
 const bsetup = spawn('node', [here('../bp-pw-setup.mjs'), `--out=${sout}`, `--secrets=${sfile}`, `--base=${here('../pw-config.json')}`], { stdio: ['ignore', 'inherit', 'inherit'] });

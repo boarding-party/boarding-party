@@ -116,14 +116,17 @@ func TestWorkerSecretsCarryTheSiteBasicAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
-		Password        string                   `json:"BP_SITE_PASSWORD"`
-		Auth            string                   `json:"BP_SITE_AUTH"`
 		HTTPCredentials *project.HTTPCredentials `json:"httpCredentials"`
 	}
-	err = json.NewDecoder(resp.Body).Decode(&got)
+	raw, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
+	err = json.Unmarshal(raw, &got)
 	header := base64.StdEncoding.EncodeToString([]byte("gate:Gate&Pw9"))
-	if err != nil || got.Password != "Gate&Pw9" || got.Auth != header || got.HTTPCredentials == nil ||
+	// Only as httpCredentials: never a secret the agent's typing swaps in.
+	if strings.Contains(string(raw), "BP_SITE") {
+		t.Fatalf("the site password is a typeable secret: %s", raw)
+	}
+	if err != nil || got.HTTPCredentials == nil ||
 		got.HTTPCredentials.Username != "gate" || got.HTTPCredentials.Password != "Gate&Pw9" || got.HTTPCredentials.Origin == "" {
 		t.Fatalf("secrets: %+v %v", got, err)
 	}

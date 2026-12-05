@@ -38,7 +38,7 @@ import { join } from 'node:path';
 import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { edgeReplay } from './bp-data.mjs';
-import { contextOptions, videoSize, visionType, readSettings, localeEnv, siteCredentials, SETTINGS } from './bp-a11y.mjs';
+import { contextOptions, videoSize, visionType, readSettings, localeEnv, siteCredentials, typeableSecrets, SETTINGS } from './bp-a11y.mjs';
 
 const log = (...a) => console.error('bp-replay:', ...a);
 const self = fileURLToPath(import.meta.url);
@@ -357,7 +357,7 @@ function humanise(page) {
 // readSecrets reads the persona's secrets file: a JSON object of names to
 // values. A missing or unreadable file gives none.
 function readSecrets(path) {
-  return Object.fromEntries(Object.entries(readJSON(path)).filter(([k, v]) => /^[A-Z][A-Z0-9_]*$/.test(k) && typeof v === 'string' && v !== ''));
+  return typeableSecrets(readJSON(path));
 }
 
 // readJSON reads a JSON object file; a missing or unreadable one gives {}.

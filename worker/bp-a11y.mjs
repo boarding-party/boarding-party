@@ -142,3 +142,11 @@ export function siteCredentials(secrets) {
   if (![username, password, origin].every((v) => typeof v === 'string' && v !== '')) return undefined;
   return { username, password, origin, send: 'unauthorized' };
 }
+
+// typeableSecrets returns the secrets a run's browser swaps in for the
+// words the agent types: NAME: text pairs, never the site's basic auth
+// (BP_SITE_*), which only the browser context answers.
+export function typeableSecrets(secrets) {
+  return Object.fromEntries(Object.entries(secrets || {}).filter(([k, v]) =>
+    /^[A-Z][A-Z0-9_]*$/.test(k) && !k.startsWith('BP_SITE_') && typeof v === 'string' && v !== ''));
+}

@@ -54,15 +54,23 @@ func TestSiteAuthSecretsForEveryPersona(t *testing.T) {
 	}
 	header := base64.StdEncoding.EncodeToString([]byte("gate:s3cr&t"))
 	for _, name := range []string{"Kate", "Tom"} {
-		got := p.Secrets(name)
+		got := p.ScrubSecrets(name)
 		if got[SitePasswordSecret] != "s3cr&t" || got[SiteAuthSecret] != header || len(got) != 2 {
 			t.Fatalf("%s: %v", name, got)
 		}
+		// Basic auth is answered by the browser context: never a word the
+		// agent can have typed, into any page's password field.
+		if got := p.Secrets(name); len(got) != 0 {
+			t.Fatalf("%s can type the site password: %v", name, got)
+		}
 	}
-	// With an owner's login too, both are there.
+	// With an owner's login too, both are scrubbed; only the login is typed.
 	p.Logins = []Login{{Kind: "admin", Username: "ops@x.test", Password: "own"}}
 	p.Roles[0].Personas[0].Login = "admin"
-	if got := p.Secrets("Kate"); got[LoginSecret] != "own" || got[SiteAuthSecret] != header || len(got) != 3 {
+	if got := p.ScrubSecrets("Kate"); got[LoginSecret] != "own" || got[SiteAuthSecret] != header || len(got) != 3 {
 		t.Fatalf("Kate with a login: %v", got)
+	}
+	if got := p.Secrets("Kate"); got[LoginSecret] != "own" || len(got) != 1 {
+		t.Fatalf("Kate types: %v", got)
 	}
 }

@@ -7,21 +7,21 @@ import (
 	"github.com/boarding-party/boardingparty/internal/store"
 )
 
-// Secrets returns what an active run's browser swaps in for the words the
-// agent types, and what the director swaps out of the run's uploads
-// (project.Secrets). Only the browser launcher fetches these; the agent's
-// assignment carries the words instead.
+// Secrets returns what the director swaps out of an active run's uploads
+// (project.ScrubSecrets).
 func (s *Service) Secrets(token string) (map[string]string, error) {
 	r, p, err := s.activeProject(token)
 	if err != nil {
 		return nil, err
 	}
-	return p.Secrets(r.Persona), nil
+	return p.ScrubSecrets(r.Persona), nil
 }
 
-// BrowserSecrets returns what the run's browser launcher fetches: the run's
-// secrets by name, and under "httpCredentials" the answer to the site's
-// basic auth (project.HTTPCredentials) when the project has one.
+// BrowserSecrets returns what the run's browser launcher fetches: what it
+// swaps in for the words the agent types (project.Secrets), by name, and
+// under "httpCredentials" the answer to the site's basic auth
+// (project.HTTPCredentials) when the project has one. Only the launcher
+// fetches these; the agent's assignment carries the words instead.
 func (s *Service) BrowserSecrets(token string) (map[string]any, error) {
 	r, p, err := s.activeProject(token)
 	if err != nil {

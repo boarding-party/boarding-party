@@ -21,7 +21,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { contextOptions, visionType, localeEnv, siteCredentials, SETTINGS } from './bp-a11y.mjs';
+import { contextOptions, visionType, localeEnv, siteCredentials, typeableSecrets, SETTINGS } from './bp-a11y.mjs';
 
 const opt = {};
 for (const a of process.argv.slice(2)) {
@@ -64,8 +64,8 @@ delete cfg.secrets;
 if (opt.secrets) {
   let s = {};
   try { s = JSON.parse(readFileSync(opt.secrets, 'utf8')); } catch (e) { console.error('bp-pw-setup: unreadable secrets file:', e.message); process.exit(1); }
-  const keep = Object.entries(s || {}).filter(([k, v]) => /^[A-Z][A-Z0-9_]*$/.test(k) && typeof v === 'string' && v !== '');
-  if (keep.length) cfg.secrets = Object.fromEntries(keep);
+  const keep = typeableSecrets(s);
+  if (Object.keys(keep).length) cfg.secrets = keep;
   const auth = siteCredentials(s);
   if (auth) cfg.browser.contextOptions.httpCredentials = auth;
 }

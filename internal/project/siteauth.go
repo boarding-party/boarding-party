@@ -18,7 +18,7 @@ type SiteAuth struct {
 	Password string `json:"password"`
 }
 
-// The names a run's secrets hold the site's basic auth under. The director
+// The names the site's basic auth is scrubbed out of uploads as. The director
 // swaps both out of what a run uploads: the password as typed, and the
 // Authorization header's value, which traces record.
 const (
@@ -44,7 +44,8 @@ func (p Project) HTTPCredentials() *HTTPCredentials {
 	return &HTTPCredentials{Username: a.Username, Password: a.Password, Origin: origin(a.Site)}
 }
 
-// siteAuthSecrets adds the site's basic auth to a run's secrets.
+// siteAuthSecrets adds the site's basic auth to what a run's uploads are
+// scrubbed of.
 func (p Project) siteAuthSecrets(out map[string]string) {
 	if a := p.SiteAuth; a != nil && a.Password != "" {
 		out[SitePasswordSecret] = a.Password
