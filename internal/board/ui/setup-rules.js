@@ -49,3 +49,14 @@ export function loginRowsValid(rows) {
   }
   return '';
 }
+
+// siteAuthValid checks the site password on the setup page: both the
+// username and the password, or neither. '' when fine.
+export function siteAuthValid(a) {
+  const user = ((a && a.username) || '').trim();
+  const pass = (a && a.password) || '';
+  if (!user && !pass) return '';
+  if (!user || !pass) return 'Give both the site\'s username and password, or leave both empty.';
+  if (user.includes(':')) return 'The site\'s username can\'t contain a colon.';
+  return '';
+}

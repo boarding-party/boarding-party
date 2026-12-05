@@ -6,18 +6,21 @@ package project
 // owner's password.
 const LoginSecret = "BP_LOGIN_PASSWORD"
 
-// Secrets returns what the named persona's browser swaps in for its words:
-// the password of its owner's login, when it has one. Empty otherwise.
+// Secrets returns what the named persona's browser swaps in for its words,
+// and what the director swaps out of its uploads: the password of its
+// owner's login, when it has one, and the site's basic auth, when the
+// project has one. Empty otherwise.
 func (p Project) Secrets(persona string) map[string]string {
+	out := map[string]string{}
+	p.siteAuthSecrets(out)
 	pe, _, ok := p.Persona(persona)
 	if !ok || pe.Login == "" {
-		return map[string]string{}
+		return out
 	}
-	l, ok := p.LoginFor(pe.Login)
-	if !ok || l.Password == "" {
-		return map[string]string{}
+	if l, ok := p.LoginFor(pe.Login); ok && l.Password != "" {
+		out[LoginSecret] = l.Password
 	}
-	return map[string]string{LoginSecret: l.Password}
+	return out
 }
 
 // MaskIdentity returns a copy of the persona's identity for the model: with

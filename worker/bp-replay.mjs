@@ -30,6 +30,7 @@
 // Journeys type the persona's login password by its name, BP_LOGIN_PASSWORD
 // (the agent never sees the value); fill swaps in the value from the file
 // bp-browser fetched (self mode) or from the claim's secrets URL.
+// The same file's httpCredentials answer the site's basic auth.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,7 +38,7 @@ import { join } from 'node:path';
 import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { edgeReplay } from './bp-data.mjs';
-import { contextOptions, videoSize, visionType, readSettings, localeEnv, SETTINGS } from './bp-a11y.mjs';
+import { contextOptions, videoSize, visionType, readSettings, localeEnv, siteCredentials, SETTINGS } from './bp-a11y.mjs';
 
 const log = (...a) => console.error('bp-replay:', ...a);
 const self = fileURLToPath(import.meta.url);
@@ -254,6 +255,7 @@ async function child() {
   const started = Date.now();
   const result = { status: 'passed', seed, inputs };
   const secrets = readSecrets(opts.secrets);
+  const auth = siteCredentials(readJSON(opts.secrets));
   const finish = (r) => {
     r.durationMs = Date.now() - started;
     if (r.error) r.error = hideSecrets(r.error, secrets);
@@ -284,6 +286,7 @@ async function child() {
     ctx = await browser.newContext({
       ...view,
       ...(opts.profile ? { storageState: opts.profile } : {}),
+      ...(auth ? { httpCredentials: auth } : {}),
       recordVideo: { dir: join(opts.out, 'video'), size: videoSize(view) },
     });
     // Every tab, popups too, as the persona sees it.
@@ -354,10 +357,15 @@ function humanise(page) {
 // readSecrets reads the persona's secrets file: a JSON object of names to
 // values. A missing or unreadable file gives none.
 function readSecrets(path) {
+  return Object.fromEntries(Object.entries(readJSON(path)).filter(([k, v]) => /^[A-Z][A-Z0-9_]*$/.test(k) && typeof v === 'string' && v !== ''));
+}
+
+// readJSON reads a JSON object file; a missing or unreadable one gives {}.
+function readJSON(path) {
   if (!path) return {};
   try {
     const o = JSON.parse(readFileSync(path, 'utf8'));
-    return Object.fromEntries(Object.entries(o).filter(([k, v]) => /^[A-Z][A-Z0-9_]*$/.test(k) && typeof v === 'string' && v !== ''));
+    return o && typeof o === 'object' ? o : {};
   } catch { return {}; }
 }
 

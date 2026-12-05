@@ -108,6 +108,7 @@ export function fromProject(p) {
     // Not edited here, but carried so a save never drops them.
     resources: p.resources || null,
     logins: p.logins || [],
+    siteAuth: { site: '', username: '', password: '', ...(p.siteAuth || {}) },
     allowFrom: [...((p.inbox && p.inbox.allowFrom) || [])],
     authServId: (p.inbox && p.inbox.authServId) || '',
     roles: (p.roles || []).map((r) => ({
@@ -163,6 +164,13 @@ function identityWarnings(rows) {
 
 const vals = (rows) => rows.map((x) => x.v.trim()).filter(Boolean);
 
+// siteAuthToJSON returns the site password to save, null once its username
+// and password are both cleared. The password is kept exactly as typed.
+function siteAuthToJSON(a) {
+  if (!a || !(a.username.trim() || a.password)) return null;
+  return { site: a.site.trim(), username: a.username.trim(), password: a.password };
+}
+
 export function toJSON(d) {
   const targets = storyTargets(d.roles);
   const handoffs = (s) => s.handoffs.map((id) => targets.get(id)).filter((t) => t && t.role && t.story);
@@ -178,6 +186,7 @@ export function toJSON(d) {
     ...(d.dailyBudget.trim() !== '' && isFinite(Number(d.dailyBudget)) ? { dailyBudget: Number(d.dailyBudget) } : {}),
     ...(d.resources ? { resources: d.resources } : {}),
     ...(d.logins.length ? { logins: d.logins } : {}),
+    ...(siteAuthToJSON(d.siteAuth) ? { siteAuth: siteAuthToJSON(d.siteAuth) } : {}),
     ...(d.allowFrom.length || d.authServId.trim() ? { inbox: { allowFrom: d.allowFrom, ...(d.authServId.trim() ? { authServId: d.authServId.trim() } : {}) } } : {}),
     roles: d.roles.map((r) => ({
       name: r.name.trim(),
@@ -376,7 +385,8 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
         <${ListField} label="Extra hosts" hint="Other hosts the site loads from or links to, such as fonts, a CDN, a sign-in or payment provider. Runs can reach only these and the sites. Hosts you allow from a run's blocked list land here; remove one to block it again."
           rows=${draft.extraHosts} placeholder="cdn.example.com" addLabel="Add host"
           onChange=${(fn) => edit((d) => fn(d.extraHosts))} />
-      </div>`;
+      </div>
+      <${SiteAuthCard} auth=${draft.siteAuth} sites=${vals(draft.sites)} onChange=${(fn) => edit((d) => fn(d.siteAuth))} />`;
   } else if (section === 'agent') {
     body = html`<${AgentKeyCard} />`;
   } else if (section === 'inbox') {
@@ -472,7 +482,7 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
       <div class="projgrid">
         <nav class="subnav" aria-label="Project sections">
           ${link('#/project/general', 'General', section === 'general', changed('name', 'model', 'nodePool', 'runtimeClass', 'timezone', 'locale', 'dailyBudget'))}
-          ${link('#/project/sites', 'Sites and hosts', section === 'sites', changed('sites', 'extraHosts'))}
+          ${link('#/project/sites', 'Sites and hosts', section === 'sites', changed('sites', 'extraHosts', 'siteAuth'))}
           ${link('#/project/agent', 'Agent key', section === 'agent', false)}
           ${link('#/project/inbox', 'Inbox', section === 'inbox', changed('inbox'))}
           ${link('#/project/files', 'Test files', section === 'files', false)}
@@ -492,6 +502,35 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
 }
 
 // ---- pieces -------------------------------------------------------------
+
+// SiteAuthCard edits the browser sign-in box (HTTP basic auth) that keeps a
+// staging site private. Every persona's browser answers it on that site
+// only; the AI never sees it.
+function SiteAuthCard({ auth, sites, onChange }) {
+  const site = auth.site || sites[0] || '';
+  const set = (k) => (e) => { const v = e.currentTarget.value; onChange((a) => { a.site = a.site || site; a[k] = v; }); };
+  const on = !!(auth.username.trim() || auth.password);
+  return html`<div class="card">
+    <h2>Site password</h2>
+    <p class="hint">If your staging site asks for a username and password in a browser box before it shows anything, enter them here. The personas' browsers answer that box on this site only, and the AI never sees them. Leave both empty if the site doesn't ask.</p>
+    ${sites.length > 1 ? html`<div class="field">
+        <label for="sa-site">Site</label>
+        <select id="sa-site" value=${site} onChange=${set('site')}>
+          ${(sites.includes(site) ? sites : [site, ...sites]).map((s) => html`<option value=${s}>${s}</option>`)}
+        </select>
+      </div>` : null}
+    <div class="field">
+      <label for="sa-user">Username</label>
+      <input id="sa-user" value=${auth.username} autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore onInput=${set('username')} />
+    </div>
+    <div class="field">
+      <label for="sa-pass">Password</label>
+      <input id="sa-pass" type="password" value=${auth.password} autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore onInput=${set('password')} />
+    </div>
+    ${on && !auth.username.trim() ? html`<span class="warn">Add the username too, or the save is refused.</span>` : null}
+    ${on && !auth.password ? html`<span class="warn">Add the password too, or the save is refused.</span>` : null}
+  </div>`;
+}
 
 function ListField({ label, hint, rows, placeholder, addLabel, warn, onChange }) {
   return html`

@@ -183,5 +183,21 @@ eq(statSync(join(sout, 'pw-config.json')).mode & 0o777, 0o600, 'config file mode
 if (readFileSync(join(sout, 'settings.json'), 'utf8').includes('S3cret')) fail('the password reached the settings file');
 if ('secrets' in cfg) fail('a config made without a secrets file has secrets');
 
+// The site's basic auth: the browser context answers it, only on its origin.
+// A malformed answer is dropped, and it is never a secret to type.
+const siteGate = { username: 'gate', password: 'Gate pw', origin: 'https://staging.example.test' };
+writeFileSync(sfile, JSON.stringify({ BP_SITE_PASSWORD: 'Gate pw', httpCredentials: siteGate }));
+const gsetup = spawn('node', [here('../bp-pw-setup.mjs'), `--out=${sout}`, `--secrets=${sfile}`, `--base=${here('../pw-config.json')}`, '--device=iphone-15'], { stdio: ['ignore', 'inherit', 'inherit'] });
+if (await new Promise((r) => gsetup.on('exit', r)) !== 0) fail('bp-pw-setup with basic auth failed');
+const gcfg = JSON.parse(readFileSync(join(sout, 'pw-config.json'), 'utf8'));
+eq(gcfg.browser.contextOptions.httpCredentials, { ...siteGate, send: 'unauthorized' }, 'config basic auth');
+if (!gcfg.browser.contextOptions.isMobile) fail('basic auth dropped the device settings');
+eq(gcfg.secrets, { BP_SITE_PASSWORD: 'Gate pw' }, 'basic auth secrets');
+if (readFileSync(join(sout, 'settings.json'), 'utf8').includes('Gate')) fail('the site password reached the settings file');
+writeFileSync(sfile, JSON.stringify({ httpCredentials: { username: 'gate', password: 'Gate pw' } }));
+const bsetup = spawn('node', [here('../bp-pw-setup.mjs'), `--out=${sout}`, `--secrets=${sfile}`, `--base=${here('../pw-config.json')}`], { stdio: ['ignore', 'inherit', 'inherit'] });
+if (await new Promise((r) => bsetup.on('exit', r)) !== 0) fail('bp-pw-setup with a malformed basic auth failed');
+if ('httpCredentials' in (JSON.parse(readFileSync(join(sout, 'pw-config.json'), 'utf8')).browser.contextOptions || {})) fail('basic auth without an origin was kept');
+
 console.log('a11y ok');
 process.exit(0);

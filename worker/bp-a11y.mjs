@@ -130,3 +130,15 @@ export function readSettings(path) {
     return {};
   }
 }
+
+// siteCredentials returns a run's answer to the site's HTTP basic auth, from
+// its secrets file's httpCredentials, as Playwright's httpCredentials: sent
+// only to the site's origin, and only when the site asks. Undefined when the
+// file has none, or one without a username, password and origin.
+export function siteCredentials(secrets) {
+  const c = secrets && secrets.httpCredentials;
+  if (!c || typeof c !== 'object') return undefined;
+  const { username, password, origin } = c;
+  if (![username, password, origin].every((v) => typeof v === 'string' && v !== '')) return undefined;
+  return { username, password, origin, send: 'unauthorized' };
+}

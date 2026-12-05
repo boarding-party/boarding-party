@@ -26,6 +26,16 @@ const login = `<!doctype html><title>sign in</title>
 <p id="s" data-testid="said">empty</p>
 <label>Nickname <input id="nick"></label>`;
 let journeyResume = null;
+// The site's basic auth: /gated asks for it; another origin asks too and
+// records whether the browser ever answered there.
+const gateAuth = 'Basic ' + Buffer.from('gate:Gate pw').toString('base64');
+let otherAuth = false;
+const other = http.createServer((req, res) => {
+  if (req.headers.authorization) otherAuth = true;
+  res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="other"' }); res.end('locked');
+});
+await new Promise((r) => other.listen(0, '127.0.0.1', r));
+const otherBase = `http://127.0.0.1:${other.address().port}`;
 const srv = http.createServer((req, res) => {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
@@ -33,8 +43,12 @@ const srv = http.createServer((req, res) => {
     const body = Buffer.concat(chunks);
     const path = req.url;
     if (req.method === 'GET' && path === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(page); }
+    if (req.method === 'GET' && path === '/gated') {
+      if (req.headers.authorization !== gateAuth) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="staging"' }); return res.end('locked'); }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><title>gated</title><p>inside</p>');
+    }
     if (req.method === 'GET' && path === '/login') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(login); }
-    if (req.method === 'GET' && path === `/secrets/${token}`) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ BP_LOGIN_PASSWORD: secret })); }
+    if (req.method === 'GET' && path === `/secrets/${token}`) { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ BP_LOGIN_PASSWORD: secret, httpCredentials: { username: 'gate', password: 'Gate pw', origin: base } })); }
     if (req.method === 'GET' && path === `/journey/${token}`) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ code: journeyCode, ...(journeyResume ? { resume: journeyResume } : {}) }));
@@ -198,6 +212,31 @@ claimSecrets = true;
 r = await claimed();
 const signedIn = JSON.parse(got['PUT /replay/TOKEN'].toString());
 if (signedIn.status !== 'passed') fail('run mode did not type the login password: ' + JSON.stringify(signedIn));
+
+// The site's basic auth: the browser answers it on the site's origin and
+// nowhere else, in self mode and in a replay.
+const gated = join(dir, 'gated.mjs');
+writeFileSync(gated, `export default async function journey({ page, bp, expect }) {
+  await bp.step('Open the gated site', async () => {
+    await page.goto('${base}/gated');
+    await expect(page.getByText('inside')).toBeVisible();
+  });
+  await bp.step('Open another site', async () => {
+    await page.goto('${otherBase}/');
+  });
+}`);
+writeFileSync(secretsFile, JSON.stringify({ BP_LOGIN_PASSWORD: secret, httpCredentials: { username: 'gate', password: 'Gate pw', origin: base } }));
+r = await run(['--journey', gated, '--self'], { BP_SECRETS: secretsFile });
+if (r.code !== 0 || r.res?.status !== 'passed') fail('self mode did not answer the basic auth: ' + r.out);
+if (otherAuth) fail('the basic auth went to another origin');
+r = await run(['--journey', gated, '--self'], { BP_SECRETS: join(dir, 'none.json') });
+if (r.res?.status !== 'failed') fail('the gated page opened without the basic auth: ' + r.out);
+journeyCode = readFileSync(gated, 'utf8');
+for (const k of Object.keys(got)) delete got[k];
+r = await claimed();
+const gatedRun = JSON.parse(got['PUT /replay/TOKEN'].toString());
+if (gatedRun.status !== 'passed') fail('run mode did not answer the basic auth: ' + JSON.stringify(gatedRun));
+if (otherAuth) fail('the basic auth went to another origin in a replay');
 claimSecrets = false;
 journeyCode = passing;
 
@@ -279,4 +318,5 @@ const resumedRep = JSON.parse(got['PUT /replay/TOKEN']?.toString() || '{}');
 if (resumedRep.status !== 'passed') fail('resumed replay: ' + JSON.stringify(resumedRep));
 
 srv.close();
+other.close();
 console.log('ok replay');

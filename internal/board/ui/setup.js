@@ -5,7 +5,7 @@ import { useState, useEffect } from './vendor/hooks.module.js';
 import { html, api } from './lib.js';
 import { AgentKeyCard, MailboxFields } from './project.js';
 import { leadHref } from './leads.js';
-import { parseStories, costLine, loginRowsValid, MAX_STORIES, MAX_STORY, MAX_PERSONAS, DEFAULT_PERSONAS } from './setup-rules.js';
+import { parseStories, costLine, loginRowsValid, siteAuthValid, MAX_STORIES, MAX_STORY, MAX_PERSONAS, DEFAULT_PERSONAS } from './setup-rules.js';
 
 // FIRST_RUN_LEAD is the lead Start makes (project.FirstRunLead).
 const FIRST_RUN_LEAD = 'First-run lead';
@@ -21,6 +21,7 @@ export function SetupPage({ onDone }) {
   const [personas, setPersonas] = useState(DEFAULT_PERSONAS);
   const [budget, setBudget] = useState('5');
   const [logins, setLogins] = useState([]);
+  const [siteAuth, setSiteAuth] = useState({ username: '', password: '' });
   const [mailSaved, setMailSaved] = useState(false);
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,7 +54,8 @@ export function SetupPage({ onDone }) {
   const budgetErr = !(n > 0) || n > 1000 ? 'Money per day must be more than 0 and at most 1000 US dollars.' : '';
   const siteErr = /^https:\/\/[^/\s]+/.test(site.trim()) ? '' : 'The site must start with https://.';
   const loginErr = loginRowsValid(logins);
-  const problem = siteErr || errors[0] || budgetErr || loginErr;
+  const siteAuthErr = siteAuthValid(siteAuth);
+  const problem = siteErr || siteAuthErr || errors[0] || budgetErr || loginErr;
 
   const setLogin = (i, k, v) => setLogins((ls) => ls.map((l, j) => (j === i ? { ...l, [k]: v } : l)));
   const start = async () => {
@@ -64,7 +66,8 @@ export function SetupPage({ onDone }) {
       await api('api/setup', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ site: site.trim(), stories, personas, dailyBudget: n,
-          logins: logins.map((l) => ({ kind: l.kind.trim(), username: l.username.trim(), password: l.password })) }),
+          logins: logins.map((l) => ({ kind: l.kind.trim(), username: l.username.trim(), password: l.password })),
+          ...(siteAuth.username.trim() ? { siteAuth: { username: siteAuth.username.trim(), password: siteAuth.password } } : {}) }),
       });
       if (onDone) await onDone();
       location.hash = leadHref(FIRST_RUN_LEAD);
@@ -83,6 +86,17 @@ export function SetupPage({ onDone }) {
               onInput=${(e) => setSite(e.currentTarget.value)} />
             <span class="hint">The staging site the personas use. Use one you don't mind them signing up to.</span>
             ${touched && siteErr ? html`<span class="ferr">${siteErr}</span>` : null}
+          </div>
+          <div class="field">
+            <label>Site password <span class="hint">(optional)</span></label>
+            <span class="hint">Only if the site asks for a username and password in a browser box before it shows anything. The personas' browsers answer it; the AI never sees it.</span>
+            <div class="row loginrow">
+              <input aria-label="Site username" placeholder="Username" value=${siteAuth.username} autocomplete="off" spellcheck=${false}
+                data-1p-ignore data-lpignore="true" data-bwignore onInput=${(e) => { const v = e.currentTarget.value; setSiteAuth((a) => ({ ...a, username: v })); }} />
+              <input aria-label="Site password" placeholder="Password" type="password" value=${siteAuth.password} autocomplete="new-password"
+                data-1p-ignore data-lpignore="true" data-bwignore onInput=${(e) => { const v = e.currentTarget.value; setSiteAuth((a) => ({ ...a, password: v })); }} />
+            </div>
+            ${touched && siteAuthErr ? html`<span class="ferr">${siteAuthErr}</span>` : null}
           </div>
         </div>
         ${state.keySet ? null : html`<${AgentKeyCard} />`}

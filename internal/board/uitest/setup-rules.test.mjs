@@ -1,7 +1,7 @@
 // Tests for the setup page's rules: `node --test 'internal/board/uitest/*.test.mjs'`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseStories, runsPerDay, costLine, loginRowsValid, MAX_STORIES, MAX_STORY } from '../ui/setup-rules.js';
+import { parseStories, runsPerDay, costLine, loginRowsValid, siteAuthValid, MAX_STORIES, MAX_STORY } from '../ui/setup-rules.js';
 
 test('parseStories: one per line, trimmed, blanks dropped', () => {
   assert.deepEqual(parseStories('  sign up \n\n make an invoice\n'), { stories: ['sign up', 'make an invoice'], errors: [] });
@@ -41,4 +41,12 @@ test('loginRowsValid: every field, no duplicate kind', () => {
   assert.equal(loginRowsValid([{ kind: 'admin', username: '', password: 'p' }]), 'Each login needs a kind of user, a username and a password.');
   assert.equal(loginRowsValid([{ kind: 'Admin', username: 'a', password: 'p' }, { kind: ' admin', username: 'b', password: 'q' }]),
     'Two logins are for "admin". Keep one per kind of user.');
+});
+
+test('siteAuthValid: both or neither', () => {
+  assert.equal(siteAuthValid({ username: '', password: '' }), '');
+  assert.equal(siteAuthValid({ username: 'gate', password: 'p' }), '');
+  assert.match(siteAuthValid({ username: ' ', password: 'p' }), /both/);
+  assert.match(siteAuthValid({ username: 'gate', password: '' }), /both/);
+  assert.match(siteAuthValid({ username: 'a:b', password: 'p' }), /colon/);
 });

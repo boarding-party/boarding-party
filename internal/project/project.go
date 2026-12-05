@@ -59,6 +59,8 @@ type Project struct {
 	// Logins are accounts the owner made on the site, one per kind of user,
 	// for personas that can't sign up themselves. Optional.
 	Logins []Login `json:"logins,omitempty"`
+	// SiteAuth answers the HTTP basic auth on one of the sites. Optional.
+	SiteAuth *SiteAuth `json:"siteAuth,omitempty"`
 }
 
 // Time zone and budget defaults and bounds.
@@ -342,6 +344,9 @@ func (p Project) validate() error {
 		return fmt.Errorf("runtimeClass %q must be a RuntimeClass name, such as gvisor", p.RuntimeClass)
 	}
 	if err := p.normaliseLogins(); err != nil {
+		return err
+	}
+	if err := p.normaliseSiteAuth(); err != nil {
 		return err
 	}
 	seen := map[string]bool{}

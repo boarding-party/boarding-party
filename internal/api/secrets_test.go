@@ -3,6 +3,8 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -95,5 +97,50 @@ func TestUploadsAreScrubbedOfTheLoginPassword(t *testing.T) {
 	tb, _ := io.ReadAll(f)
 	if strings.Contains(string(tb), "Pw1") {
 		t.Errorf("trace leaks: %s", tb)
+	}
+}
+
+func TestWorkerSecretsCarryTheSiteBasicAuth(t *testing.T) {
+	srv, wsrv, svc := setupBoth(t, 1<<20)
+	run := startRun(t, srv, svc)
+	p, err := svc.Store.RawProject()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.SiteAuth = &project.SiteAuth{Site: p.Sites[0], Username: "gate", Password: "Gate&Pw9"}
+	if err := svc.Store.PutProject(p); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get(wsrv.URL + "/secrets/" + run.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Password        string                   `json:"BP_SITE_PASSWORD"`
+		Auth            string                   `json:"BP_SITE_AUTH"`
+		HTTPCredentials *project.HTTPCredentials `json:"httpCredentials"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&got)
+	resp.Body.Close()
+	header := base64.StdEncoding.EncodeToString([]byte("gate:Gate&Pw9"))
+	if err != nil || got.Password != "Gate&Pw9" || got.Auth != header || got.HTTPCredentials == nil ||
+		got.HTTPCredentials.Username != "gate" || got.HTTPCredentials.Password != "Gate&Pw9" || got.HTTPCredentials.Origin == "" {
+		t.Fatalf("secrets: %+v %v", got, err)
+	}
+	// The trace records the Authorization header the browser sent.
+	body := "Authorization: Basic " + header + " typed Gate&Pw9"
+	req, _ := http.NewRequest("PUT", wsrv.URL+"/artifacts/"+run.Token+"/notes.txt", strings.NewReader(body))
+	if resp, err = http.DefaultClient.Do(req); err != nil || resp.StatusCode != 201 {
+		t.Fatalf("upload: %v %v", resp, err)
+	}
+	resp.Body.Close()
+	rc, err := svc.Artifacts.Open(run.ID, "notes.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(b) != "Authorization: Basic BP_SITE_AUTH typed BP_SITE_PASSWORD" {
+		t.Errorf("notes: %q", b)
 	}
 }

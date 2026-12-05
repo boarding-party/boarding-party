@@ -24,6 +24,15 @@ type SetupRequest struct {
 	Personas    int             `json:"personas"`
 	DailyBudget float64         `json:"dailyBudget"`
 	Logins      []project.Login `json:"logins"`
+	// SiteAuth answers the site's HTTP basic auth, if it has one. Blank
+	// is none.
+	SiteAuth *SetupSiteAuth `json:"siteAuth,omitempty"`
+}
+
+// SetupSiteAuth is the username and password of the site's basic auth.
+type SetupSiteAuth struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 // SetupNeeded reports whether the project has no roles yet (or no file).
@@ -65,6 +74,9 @@ func (s *Service) Setup(ctx context.Context, req SetupRequest, mailbox string) e
 	}
 	p.Sites = []string{req.Site}
 	p.Logins = req.Logins
+	if a := req.SiteAuth; a != nil && (strings.TrimSpace(a.Username) != "" || a.Password != "") {
+		p.SiteAuth = &project.SiteAuth{Site: req.Site, Username: a.Username, Password: a.Password}
+	}
 	if p.Budget() < req.DailyBudget {
 		b := req.DailyBudget
 		p.DailyBudget = &b

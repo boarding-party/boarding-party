@@ -178,3 +178,30 @@ func TestSetupValidates(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupGivesTheSitePassword(t *testing.T) {
+	svc := emptySvc(t)
+	req := setupReq()
+	req.SiteAuth = &SetupSiteAuth{Username: " gate ", Password: "pw"}
+	if err := svc.Setup(context.Background(), req, ""); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := svc.Store.RawProject()
+	if a := p.SiteAuth; a == nil || a.Site != req.Site || a.Username != "gate" || a.Password != "pw" {
+		t.Fatalf("siteAuth %+v", p.SiteAuth)
+	}
+	// Blank is none; half given is refused before anything is saved.
+	svc = emptySvc(t)
+	req.SiteAuth = &SetupSiteAuth{}
+	if err := svc.Setup(context.Background(), req, ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := svc.Store.RawProject(); p.SiteAuth != nil {
+		t.Fatalf("blank siteAuth saved: %+v", p.SiteAuth)
+	}
+	svc = emptySvc(t)
+	req.SiteAuth = &SetupSiteAuth{Username: "gate"}
+	if err := svc.Setup(context.Background(), req, ""); err == nil || !strings.Contains(err.Error(), "password") {
+		t.Fatalf("half a site password: %v", err)
+	}
+}

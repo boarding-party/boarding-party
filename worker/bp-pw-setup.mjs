@@ -11,7 +11,9 @@
 // FILE (from bp-browser) holds the persona's secrets, {"BP_LOGIN_PASSWORD":
 // "..."}: they go into the config, where browser_type and browser_fill_form
 // type a secret's value when given its name and hide it in what they return.
-// The config is then owner-only, and the settings file never has them.
+// The config is then owner-only, and the settings file never has them. The
+// file's httpCredentials, the answer to the site's basic auth, goes into the
+// browser context (siteCredentials).
 //
 // Writes DIR/pw-config.json, DIR/settings.json, DIR/env.sh (the language
 // environment bp-browser starts Playwright MCP in) and, for an eyesight
@@ -19,7 +21,7 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { contextOptions, visionType, localeEnv, SETTINGS } from './bp-a11y.mjs';
+import { contextOptions, visionType, localeEnv, siteCredentials, SETTINGS } from './bp-a11y.mjs';
 
 const opt = {};
 for (const a of process.argv.slice(2)) {
@@ -64,6 +66,8 @@ if (opt.secrets) {
   try { s = JSON.parse(readFileSync(opt.secrets, 'utf8')); } catch (e) { console.error('bp-pw-setup: unreadable secrets file:', e.message); process.exit(1); }
   const keep = Object.entries(s || {}).filter(([k, v]) => /^[A-Z][A-Z0-9_]*$/.test(k) && typeof v === 'string' && v !== '');
   if (keep.length) cfg.secrets = Object.fromEntries(keep);
+  const auth = siteCredentials(s);
+  if (auth) cfg.browser.contextOptions.httpCredentials = auth;
 }
 const cfgFile = join(opt.out, 'pw-config.json');
 writeFileSync(cfgFile, JSON.stringify(cfg), { mode: 0o600 });

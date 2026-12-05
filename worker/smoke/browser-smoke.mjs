@@ -34,7 +34,11 @@ const login = `<!doctype html><title>sign in</title>
 <label>Screenshot <input id="f" type="file" onchange="this.files[0].arrayBuffer().then((b) => { const u = new Uint8Array(b); document.getElementById('g').textContent = 'got ' + this.files[0].name + (u[1] === 0x50 && u[2] === 0x4e && u[3] === 0x47 ? ' png' : ' not png'); })"></label>
 <p id="g">got nothing</p>`;
 const srv = http.createServer((req, res) => {
-  if (req.url === '/secrets/tk') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ BP_LOGIN_PASSWORD: secret })); }
+  if (req.url === '/secrets/tk') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ BP_LOGIN_PASSWORD: secret, httpCredentials: { username: 'gate', password: 'Gate pw', origin: url.slice(0, -1) } })); }
+  if (req.url === '/gated') {
+    if (req.headers.authorization !== 'Basic ' + Buffer.from('gate:Gate pw').toString('base64')) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="staging"' }); return res.end('locked'); }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end('<!doctype html><title>gated</title><p>inside the gate</p>');
+  }
   if (req.url === '/secrets/gone') { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(req.url === '/login' ? login : page);
 });
@@ -212,6 +216,11 @@ const up = await pw.call('browser_file_upload', { paths: [ws + '/files/shot-1.pn
 if (up.error) fail('could not attach the screenshot: ' + up.text);
 snap = await pw.call('browser_snapshot', {});
 if (!snap.text.includes('got shot-1.png png')) fail('the site did not get the screenshot: ' + snap.text.slice(0, 800));
+// The site's basic auth: the browser answers it, and the AI never sees it.
+const gatedNav = await pw.call('browser_navigate', { url: url + 'gated' });
+snap = await pw.call('browser_snapshot', {});
+if (!snap.text.includes('inside the gate')) fail('the browser did not answer the basic auth: ' + gatedNav.text.slice(0, 400) + snap.text.slice(0, 400));
+if ((gatedNav.text + snap.text).includes('Gate pw')) fail('the site password showed in a tool reply');
 pw.kill();
 // No password, no browser: a persona with a login would sign in wrong.
 const gone = spawnSync(process.env.BP_BROWSER || '/opt/bp/bp-browser', [`--secrets-url=${url}secrets/gone`, '--headless'], { cwd: ws, input: '', encoding: 'utf8', timeout: 60000 });

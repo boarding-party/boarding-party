@@ -19,3 +19,12 @@ test('a project without logins saves without the key', () => {
   const out = toJSON(fromProject({ name: 'p', sites: ['https://x.test'], roles: [] }));
   assert.equal('logins' in out, false);
 });
+
+test('a save keeps the site password, and drops it once cleared', () => {
+  const siteAuth = { site: 'https://x.test', username: 'gate', password: ' pw ' };
+  const d = fromProject({ name: 'p', sites: ['https://x.test'], siteAuth, roles: [] });
+  assert.deepEqual(toJSON(d).siteAuth, siteAuth);
+  d.siteAuth = { site: 'https://x.test', username: ' ', password: '' };
+  assert.equal('siteAuth' in toJSON(d), false);
+  assert.equal('siteAuth' in toJSON(fromProject({ name: 'p', sites: ['https://x.test'], roles: [] })), false);
+});
