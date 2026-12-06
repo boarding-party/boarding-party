@@ -376,7 +376,8 @@ assistant. `boardingparty mcp` reaches the director the way the other
 commands do, through a port-forward with your kubectl credentials, and never
 asks which project you mean. Passwords stay on the board: the assistant sees
 "(saved on the board)" in their place, and a password it tries to set is
-refused. Runs it starts cost money like any other, within the daily budget.
+refused. A saved password stays with the account and site it was set for,
+and while one is saved, new sites and hosts are added on the board only. Runs it starts cost money like any other, within the daily budget.
 
 ### Cleaning up
 

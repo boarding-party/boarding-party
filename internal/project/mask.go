@@ -3,6 +3,7 @@ package project
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // SavedSecret stands in for a saved password in a project shown to an AI
@@ -35,23 +36,37 @@ func (p Project) HideSecrets() Project {
 
 // KeepSecrets puts the saved passwords back where p holds SavedSecret, and
 // refuses any other owner password: those are set on the board, never by an
-// assistant. A login is matched by kind, a persona by name (or its login,
-// for a new persona).
+// assistant. A saved password goes back only to the account and site it was
+// set for (a login by kind and username, the site password by site and
+// username, a persona's from its current login), and while any is saved the
+// assistant can't add sites or hosts, where personas would type or send it.
 func (p *Project) KeepSecrets(saved Project) error {
 	const where = "set passwords on the board (Project page), not through the assistant"
+	if len(saved.Logins) > 0 || saved.SiteAuth != nil {
+		known := map[string]bool{}
+		for _, h := range saved.Hosts() {
+			known[h] = true
+		}
+		for _, h := range p.Hosts() {
+			if !known[h] {
+				return fmt.Errorf("%s: the project has saved passwords, so add sites and hosts on the board (Project page), not through the assistant", h)
+			}
+		}
+	}
 	for i := range p.Logins {
 		l := &p.Logins[i]
 		old, ok := saved.LoginFor(l.Kind)
-		if l.Password != SavedSecret || !ok {
+		if l.Password != SavedSecret || !ok || strings.TrimSpace(l.Username) != old.Username {
 			return fmt.Errorf("login %q: %s", l.Kind, where)
 		}
 		l.Password = old.Password
 	}
 	if a := p.SiteAuth; a != nil {
-		if a.Password != SavedSecret || saved.SiteAuth == nil {
+		old := saved.SiteAuth
+		if a.Password != SavedSecret || old == nil || origin(a.Site) != origin(old.Site) || strings.TrimSpace(a.Username) != old.Username {
 			return fmt.Errorf("site password: %s", where)
 		}
-		a.Password = saved.SiteAuth.Password
+		a.Password = old.Password
 	}
 	for ri := range p.Roles {
 		for pi := range p.Roles[ri].Personas {
@@ -63,13 +78,12 @@ func (p *Project) KeepSecrets(saved Project) error {
 			if pw != SavedSecret {
 				return fmt.Errorf("persona %q: its password comes from its login; %s", pe.Name, where)
 			}
-			if old, _, ok := saved.Persona(pe.Name); ok && old.Login != "" && old.Identity["password"] != "" {
-				pe.Identity["password"] = old.Identity["password"]
-			} else if l, ok := p.LoginFor(pe.Login); ok {
-				pe.Identity["password"] = l.Password
-			} else {
+			// Always the persona's current login's, as the director signs it in.
+			l, ok := p.LoginFor(pe.Login)
+			if !ok {
 				return fmt.Errorf("persona %q: no login %q", pe.Name, pe.Login)
 			}
+			pe.Identity["password"] = l.Password
 		}
 	}
 	return nil
