@@ -540,7 +540,7 @@ function DeleteProjectCard() {
       : state === 'done'
         ? html`<p>The project is deleted. This board stops in a moment; you can close the tab.</p><pre class="code astcode">${log}</pre>`
         : html`
-          <p class="hint">Stops any run, then removes the director from ${ns}: its runs, journeys, bugs and recordings, for good. The namespace and tiny's parts in it stay. To keep the data, run <code>boardingparty leave --keep-data -n ${ns}</code> instead.</p>
+          <p class="hint">Stops any run, then removes the director from ${ns}: its runs, journeys, bugs and recordings, for good. The namespace and tiny's parts in it stay. You confirm it again in the terminal running boardingparty board. To keep the data, run <code>boardingparty leave --keep-data -n ${ns}</code> instead.</p>
           <div class="field">
             <label for="del-ns">Type <b>${ns}</b> to confirm</label>
             <input id="del-ns" value=${typed} autocomplete="off" spellcheck="false" disabled=${state === 'deleting'} onInput=${(e) => setTyped(e.currentTarget.value)} />

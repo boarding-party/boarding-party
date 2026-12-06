@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -88,6 +89,7 @@ type boardOpts struct {
 	// remove deletes the project from the cluster, for the board's Delete
 	// project button. Nil for the dev director.
 	remove func(ctx context.Context, out io.Writer) error
+	router *stdinRouter // terminal lines for remove's confirmation
 	// in, when set (stdin on a terminal), gives a fresh link on each Enter.
 	in io.Reader
 }
@@ -148,6 +150,9 @@ func runBoard(ctx context.Context, fw board.Forwarder, o boardOpts, out io.Write
 				if ctx.Err() != nil {
 					return
 				}
+				if o.router != nil && o.router.take(sc.Text()) {
+					continue
+				}
 				if u, err := link(); err == nil {
 					fmt.Fprintf(out, "→ %s\n", u)
 				}
@@ -192,22 +197,87 @@ func (g *globals) serveBoard(ctx context.Context, cfg *rest.Config, ns string, o
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	o.remove = func(rctx context.Context, w io.Writer) error {
-		d, err := install.NewLeaveDeps(cfg)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "deleting the project in %s, from the board\n", clean(ns))
-		w = io.MultiWriter(w, out)
-		if err := install.Leave(rctx, d, install.LeaveOptions{Namespace: ns, Timeout: 3 * time.Minute}, w); err != nil {
-			return err
-		}
-		// The director is gone, so is the board: stop once the page has
-		// had the last line.
-		time.AfterFunc(3*time.Second, stop)
-		return nil
+	// Deleting needs this terminal too: anything the board's origin serves
+	// (artifacts, the trace viewer) could post the board's request, but
+	// only the person at the terminal can type here.
+	if o.in != nil {
+		o.router = &stdinRouter{}
+		o.remove = confirmedRemove(o.router, ns, out, func(rctx context.Context, w io.Writer) error {
+			d, err := install.NewLeaveDeps(cfg)
+			if err != nil {
+				return err
+			}
+			if err := install.Leave(rctx, d, install.LeaveOptions{Namespace: ns, Timeout: 3 * time.Minute}, io.MultiWriter(w, out)); err != nil {
+				return err
+			}
+			// The director is gone, so is the board: stop once the page
+			// has had the last line.
+			time.AfterFunc(3*time.Second, stop)
+			return nil
+		})
 	}
 	return runBoard(ctx, &kubeForwarder{cfg: cfg, ns: ns}, o, out)
+}
+
+// stdinRouter hands the next terminal line to whoever asks for one (the
+// board's delete confirmation); with nobody asking, Enter gives a new link.
+type stdinRouter struct {
+	mu     sync.Mutex
+	waiter chan string
+}
+
+// take gives line to the asker, if there is one.
+func (r *stdinRouter) take(line string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.waiter == nil {
+		return false
+	}
+	r.waiter <- line
+	r.waiter = nil
+	return true
+}
+
+// ask waits for the next line, up to timeout.
+func (r *stdinRouter) ask(ctx context.Context, timeout time.Duration) (string, error) {
+	ch := make(chan string, 1)
+	r.mu.Lock()
+	if r.waiter != nil {
+		r.mu.Unlock()
+		return "", errors.New("the terminal is already asking")
+	}
+	r.waiter = ch
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		if r.waiter == ch {
+			r.waiter = nil
+		}
+		r.mu.Unlock()
+	}()
+	select {
+	case line := <-ch:
+		return line, nil
+	case <-time.After(timeout):
+		return "", errors.New("no answer in the terminal")
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// confirmedRemove runs remove once the namespace is typed in the terminal.
+func confirmedRemove(r *stdinRouter, ns string, term io.Writer, remove func(context.Context, io.Writer) error) func(context.Context, io.Writer) error {
+	return func(ctx context.Context, w io.Writer) error {
+		fmt.Fprintln(w, "Confirm in the terminal running boardingparty board: type the namespace there and press Enter.")
+		fmt.Fprintf(term, "\nThe board asks to DELETE the project in %s: the director and all its data. Type %s and press Enter to delete it, anything else to keep it: ", clean(ns), clean(ns))
+		line, err := r.ask(ctx, 2*time.Minute)
+		if err != nil || strings.TrimSpace(line) != ns {
+			fmt.Fprintln(term, "not deleted")
+			return errors.New("not confirmed in the terminal, so nothing was deleted")
+		}
+		fmt.Fprintf(term, "deleting the project in %s\n", clean(ns))
+		return remove(ctx, w)
+	}
 }
 
 func newBoard(g *globals) *cobra.Command {

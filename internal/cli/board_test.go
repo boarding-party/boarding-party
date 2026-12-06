@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -259,5 +260,55 @@ func TestBoardForwardFailureIsAnError(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "→") {
 		t.Errorf("printed a URL without a director: %q", out.String())
+	}
+}
+
+func TestStdinRouterHandsALineToTheAsker(t *testing.T) {
+	r := &stdinRouter{}
+	if r.take("x") {
+		t.Fatal("a line with nobody asking was taken")
+	}
+	got := make(chan string, 1)
+	go func() {
+		line, err := r.ask(context.Background(), time.Second)
+		if err != nil {
+			t.Error(err)
+		}
+		got <- line
+	}()
+	for !r.take("shop") {
+		time.Sleep(time.Millisecond)
+	}
+	if line := <-got; line != "shop" {
+		t.Fatalf("line %q", line)
+	}
+	if _, err := r.ask(context.Background(), 10*time.Millisecond); err == nil {
+		t.Fatal("no answer, no error")
+	}
+}
+
+func TestBoardRemoveNeedsTheTerminal(t *testing.T) {
+	r := &stdinRouter{}
+	var term bytes.Buffer
+	deleted := false
+	remove := confirmedRemove(r, "shop", &term, func(ctx context.Context, w io.Writer) error { deleted = true; return nil })
+	done := make(chan error, 1)
+	var page bytes.Buffer
+	go func() { done <- remove(context.Background(), &page) }()
+	for !r.take("blog") {
+		time.Sleep(time.Millisecond)
+	}
+	if err := <-done; err == nil || deleted {
+		t.Fatalf("deleted on a wrong answer: %v", err)
+	}
+	if !strings.Contains(page.String(), "terminal") || !strings.Contains(term.String(), "shop") {
+		t.Fatalf("page %q terminal %q", page.String(), term.String())
+	}
+	go func() { done <- remove(context.Background(), &page) }()
+	for !r.take(" shop ") {
+		time.Sleep(time.Millisecond)
+	}
+	if err := <-done; err != nil || !deleted {
+		t.Fatalf("not deleted on the right answer: %v", err)
 	}
 }
