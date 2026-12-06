@@ -260,7 +260,15 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
       adopt(await api('api/project'));
       setState('ready');
     } catch (e) {
-      if (e.status === 404) { adopt(null); setState('ready'); return; }
+      if (e.status === 404) {
+        adopt(null);
+        // A new project: start from the site the cloud or the CLI was given,
+        // unsaved, so the box isn't blank beside the Set up page's.
+        const site = await api('api/setup').then((x) => (x && x.stagingURL) || '').catch(() => '');
+        if (site) setDraft((d) => ({ ...d, sites: [{ ...d.sites[0], v: site }, ...d.sites.slice(1)] }));
+        setState('ready');
+        return;
+      }
       setLoadErr(e.message); setState('error');
     }
   };
@@ -481,6 +489,7 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
         <button class="btn" type="button" aria-expanded=${importOpen} onClick=${() => setImportOpen(!importOpen)}>Import YAML</button>
       </div>
 
+      ${isNew ? html`<div class="note banner"><b>Nothing is saved yet.</b> The quickest start is the <a href="#/setup">Set up page</a>: it takes the site and a few stories, and writes the personas for you. Or fill in this page and press Save.</div>` : null}
       ${saveErr ? html`<div class="note bad banner" role="alert"><b>Not saved.</b> ${saveErr}</div>` : null}
       ${importOpen ? html`<${ImportYAML} dirty=${dirty} onDone=${imported} onCancel=${() => setImportOpen(false)} />` : null}
 
