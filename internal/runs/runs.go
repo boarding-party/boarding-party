@@ -18,6 +18,7 @@ import (
 	"github.com/boarding-party/boardingparty/internal/agentkey"
 	"github.com/boarding-party/boardingparty/internal/artifacts"
 	"github.com/boarding-party/boardingparty/internal/files"
+	"github.com/boarding-party/boardingparty/internal/health"
 	"github.com/boarding-party/boardingparty/internal/project"
 	"github.com/boarding-party/boardingparty/internal/rewind"
 	"github.com/boarding-party/boardingparty/internal/store"
@@ -220,6 +221,9 @@ type Service struct {
 	// AgentKey, when set, must report a key before a run starts, and is what
 	// the board's Agent key card reads and sets.
 	AgentKey agentkey.Store
+	// Probe opens a site the way a run does, for the health report; nil
+	// leaves sites out of it.
+	Probe func(ctx context.Context, site string, creds *project.HTTPCredentials) health.SiteResult
 	// OnFinish, when set, is called after any run leaves the active states.
 	OnFinish func()
 	// StagingURL, when set, returns the staging URL the cloud gave the
@@ -536,4 +540,36 @@ func (s *Service) ended(ctx context.Context, r store.Run, finished time.Time) er
 		return nil
 	}
 	return s.Launcher.Stop(ctx, r.Session)
+}
+
+// Health says whether the project is ready to run (package health). mail
+// is the inbox's state, "" without an inbox service.
+func (s *Service) Health(ctx context.Context, mailState, mailError string, now time.Time) (health.Report, error) {
+	in := health.Inputs{Fenced: s.Fence != nil, MailState: mailState, MailError: mailError, Probe: s.Probe, Now: now}
+	p, err := s.Store.Project()
+	switch {
+	case err == nil:
+		in.Project = &p
+	case !errors.Is(err, store.ErrNotFound):
+		return health.Report{}, fmt.Errorf("load project: %w", err)
+	}
+	if s.AgentKey != nil {
+		st, err := s.AgentKey.Status(ctx)
+		if err != nil {
+			return health.Report{}, err
+		}
+		in.AgentKeyKnown, in.AgentKeySet, in.AgentKeyKind = true, st.Set, st.Kind
+	}
+	if s.Fence != nil {
+		in.FenceErr = s.Fence(ctx)
+	}
+	st, err := s.Status(now)
+	if err != nil {
+		return health.Report{}, err
+	}
+	in.Paused, in.OverBudget = st.Paused, st.OverBudget
+	if in.Runs, err = s.Store.Runs(100); err != nil {
+		return health.Report{}, err
+	}
+	return health.Check(ctx, in), nil
 }

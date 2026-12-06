@@ -31,7 +31,7 @@ const Actor = "assistant"
 
 const instructions = `This is one boardingparty project: AI personas that use the project's staging site the way real people do, and report the bugs they hit.
 
-A project has sites, roles (kinds of user), personas (people who play a role) and stories (goals a role's personas try to finish). Read it with project_get; change it with the role_, persona_ and story_ tools, or replace it whole with project_apply. A new, empty project starts with project_setup.
+A project has sites, roles (kinds of user), personas (people who play a role) and stories (goals a role's personas try to finish). Read it with project_get; change it with the role_, persona_ and story_ tools, or replace it whole with project_apply. A new, empty project starts with project_setup. Call health before starting runs: it says what would stop them.
 
 run_start starts a paid run (an AI agent in a browser). The project's daily budget caps spend. Runs that pass leave a journey: a recorded script that replays the story for free with journey_replay.
 
@@ -427,6 +427,9 @@ func (t *tools) add(s *mcp.Server) {
 		})
 
 	// Runs.
+	mcp.AddTool(s, &mcp.Tool{Name: "health", Annotations: ro,
+		Description: "Whether the project is ready to run, before spending on one: setup, agent key, mailbox, the egress fence, each site opened the way a run would (through the fence, with the site password), budget and how recent runs went. Each check is ok, warn or problem, with what to do. Free."},
+		get(fixed("/api/health")))
 	mcp.AddTool(s, &mcp.Tool{Name: "status", Annotations: ro,
 		Description: "Whether runs are paused, today's spend against the daily budget, and which personas are due next."},
 		get(fixed("/api/status")))

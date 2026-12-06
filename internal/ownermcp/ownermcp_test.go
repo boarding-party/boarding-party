@@ -105,7 +105,7 @@ func TestToolsCoverTheBoard(t *testing.T) {
 	}
 	for _, n := range []string{"project_get", "project_apply", "project_setup", "role_upsert", "persona_upsert", "persona_remove",
 		"story_upsert", "story_remove", "run_start", "runs_list", "run_get", "run_stop", "pause", "issues_list",
-		"issue_set_status", "journeys_list", "journey_replay", "lead_get", "messages_list", "audit"} {
+		"issue_set_status", "journeys_list", "journey_replay", "lead_get", "messages_list", "audit", "health"} {
 		if !have[n] {
 			t.Errorf("no %s tool", n)
 		}
@@ -181,5 +181,26 @@ func TestCastEditsAndRuns(t *testing.T) {
 	// The audit names the assistant.
 	if out, _ := call(t, cs, "audit", map[string]any{}); !strings.Contains(out, `"assistant"`) {
 		t.Fatalf("audit: %s", out)
+	}
+}
+
+func TestHealthSaysWhatStopsRuns(t *testing.T) {
+	_, cs := connect(t)
+	out, isErr := call(t, cs, "health", map[string]any{})
+	var rep struct {
+		Ready bool `json:"ready"`
+		Items []struct {
+			Check, State string
+		} `json:"items"`
+	}
+	if isErr || json.Unmarshal([]byte(out), &rep) != nil || len(rep.Items) == 0 {
+		t.Fatalf("health: %v %s", isErr, out)
+	}
+	seen := map[string]string{}
+	for _, it := range rep.Items {
+		seen[it.Check] = it.State
+	}
+	if seen["Project"] != "ok" || seen["Recent runs"] == "" {
+		t.Fatalf("items: %+v", rep.Items)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -34,6 +35,7 @@ import (
 	"github.com/boarding-party/boardingparty/internal/board"
 	"github.com/boarding-party/boardingparty/internal/egress"
 	"github.com/boarding-party/boardingparty/internal/files"
+	"github.com/boarding-party/boardingparty/internal/health"
 	"github.com/boarding-party/boardingparty/internal/inbox"
 	"github.com/boarding-party/boardingparty/internal/launcher"
 	"github.com/boarding-party/boardingparty/internal/live"
@@ -258,9 +260,12 @@ func run() error {
 	}
 	fence := &egress.Fence{Client: kc, Pods: kube.CoreV1(), Namespace: cfg.Namespace}
 	svc.Fence, svc.Egress = fence.Check, fence
+	// The health report opens each site through the fence's proxy, as runs do.
+	svc.Probe = health.Prober{Proxy: &url.URL{Scheme: "http", Host: "tiny-egress." + cfg.Namespace + ".svc:3128"}}.Probe
 	if cfg.NoEgressFence {
 		log.Print("warning: --no-egress-fence: runs start without the egress fence, agents can reach any host")
 		svc.Fence = nil
+		svc.Probe = health.Prober{}.Probe // no fence to go through
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)

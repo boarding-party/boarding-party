@@ -92,6 +92,7 @@ func admin(svc *runs.Service, maxBytes int64, token string, hub *live.Hub, mail 
 	mux.HandleFunc("POST /api/runs/{id}/stop", s.stopRun)
 	mux.HandleFunc("POST /api/runs/{id}/login", s.postLogin)
 	mux.HandleFunc("GET /api/status", s.getStatus)
+	mux.HandleFunc("GET /api/health", s.getHealth)
 	mux.HandleFunc("GET /api/value", s.getValue)
 	mux.HandleFunc("GET /api/digest", s.getDigest)
 	mux.HandleFunc("PUT /api/pause", s.putPause)
@@ -248,6 +249,21 @@ func (s *server) getProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, p)
+}
+
+// getHealth says whether the project is ready to run (runs.Service.Health).
+func (s *server) getHealth(w http.ResponseWriter, r *http.Request) {
+	state, msg := "", ""
+	if s.mail != nil {
+		st := s.mail.Status()
+		state, msg = st.State, st.Error
+	}
+	rep, err := s.svc.Health(r.Context(), state, msg, time.Now().UTC())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
 }
 
 func (s *server) startRun(w http.ResponseWriter, r *http.Request) {
