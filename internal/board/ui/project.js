@@ -390,6 +390,8 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
       <${SiteAuthCard} auth=${draft.siteAuth} sites=${vals(draft.sites)} onChange=${(fn) => edit((d) => fn(d.siteAuth))} />`;
   } else if (section === 'agent') {
     body = html`<${AgentKeyCard} />`;
+  } else if (section === 'danger') {
+    body = html`<${DangerZone} />`;
   } else if (section === 'assistants') {
     body = html`<${AssistantsCard} name=${baseline.name || draft.name} />`;
   } else if (section === 'inbox') {
@@ -463,8 +465,7 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
             <span class="hint">The language the personas' browser asks for. Pages use it to format dates and numbers, so en-GB shows 03/11/2026 and en-US shows 11/3/2026.</span>
           </div>
         </div>
-      </div>
-      <${DeleteProjectCard} />`;
+      </div>`;
   }
 
   const link = (href, label, on, edited, cls = '') => html`<a href=${href} class=${[cls, on ? 'on' : ''].join(' ').trim()} aria-current=${on ? 'page' : undefined}>
@@ -495,6 +496,7 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
             JSON.stringify(cur.roles) !== JSON.stringify(base.roles || []))}
           ${draft.roles.map((r, i) => link(`#/project/roles/${i + 1}`, r.name.trim() || 'Unnamed role',
             section === 'roles' && roleIndex === i, roleChanged(i), 'child'))}
+          ${link('#/project/danger', 'Danger zone', section === 'danger', false, 'dangerlink')}
           <div class="savebox">
             <button class="btn primary" type="submit" disabled=${saving}>${saving ? 'Saving…' : 'Save'}</button>
             <span class="small muted">${dirty ? 'Unsaved changes' : 'All saved'}</span>
@@ -508,10 +510,11 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
 
 // ---- pieces -------------------------------------------------------------
 
-// DeleteProjectCard removes the project from its cluster: the director and
-// its data, through the CLI's board server, which holds the kube
-// credentials. A board opened another way says how instead.
-function DeleteProjectCard() {
+// DangerZone unlinks or deletes the project. From the CLI's board, delete
+// runs here (the CLI holds the kube credentials, and asks in the terminal
+// too). Inside boardingparty.io, both go to the cloud's own confirm pages,
+// which need the owner's cloud session.
+function DangerZone() {
   const [target, setTarget] = useState(undefined);
   const [typed, setTyped] = useState('');
   const [log, setLog] = useState('');
@@ -533,10 +536,23 @@ function DeleteProjectCard() {
       setState(all.includes('✓ project deleted') ? 'done' : 'failed');
     } catch (e) { setLog(String(e.message || e)); setState('failed'); }
   };
+  if (target && target.cloud) {
+    return html`<div class="card dangercard">
+      <h2>Danger zone</h2>
+      <div class="dangerrow">
+        <div><b>Unlink</b><p class="hint">boardingparty.io stops showing this project and the daily email leaves it out. The board, its runs, bugs and journeys stay in ${ns}.</p></div>
+        <a class="btn danger-ghost" href=${target.cloud.unlink} target="_top">Unlink…</a>
+      </div>
+      <div class="dangerrow">
+        <div><b>Delete project</b><p class="hint">Stops any run and removes the director from ${ns} with its runs, journeys, bugs and recordings, for good. You confirm it on boardingparty.io, with your access to the cluster.</p></div>
+        <a class="btn danger-solid" href=${target.cloud.delete} target="_top">Delete…</a>
+      </div>
+    </div>`;
+  }
   return html`<div class="card dangercard">
     <h2>Delete project</h2>
     ${!target || !target.canRemove
-      ? html`<p class="hint">Delete it from where you opened this board: the project's page on boardingparty.io, or <code>boardingparty leave${ns ? ` -n ${ns}` : ''}</code> in a terminal.</p>`
+      ? html`<p class="hint">Run <code>boardingparty leave${ns ? ` -n ${ns}` : ''}</code> in a terminal, or open this board with <code>boardingparty board</code> in a terminal to delete it from here.</p>`
       : state === 'done'
         ? html`<p>The project is deleted. This board stops in a moment; you can close the tab.</p><pre class="code astcode">${log}</pre>`
         : html`
@@ -580,7 +596,8 @@ function AssistantsCard({ name }) {
     <pre class="code astcode">${cur.text}</pre>
     <div class="row">
       <button class="btn" type="button" onClick=${copy}>${copied ? 'Copied' : 'Copy'}</button>
-      ${target === null ? html`<span class="warn">Put your kubectl context and this project's namespace in place of <code><context></code> and <code><namespace></code>.</span>` : null}
+      ${target === null ? html`<span class="warn">Put your kubectl context and this project's namespace in place of <code><context></code> and <code><namespace></code>.</span>`
+        : target && !target.context ? html`<span class="warn">Put the kubectl context of the project's cluster in place of <code><context></code>.</span>` : null}
     </div>
   </div>`;
 }

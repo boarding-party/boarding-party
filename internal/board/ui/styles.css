@@ -286,6 +286,11 @@ fieldset.handoffs p { margin: 0; }
 .asttabs button { padding: 8px 12px; }
 .dangercard { border-color: #EBC2B4; }
 .dangercard .row { margin-top: 10px; }
+.dangerrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; }
+.dangerrow + .dangerrow { border-top: 1px solid var(--line-soft); }
+.dangerrow b { font-size: 14px; }
+.dangerrow p { margin: 2px 0 0; }
+.dangerrow .btn { flex: none; align-self: center; text-decoration: none; }
 pre.code.astcode { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 10px; }
 .mailnote { padding: 18px 16px; margin: 0; }
 .mailempty { text-align: center; color: var(--muted); padding: 40px 16px; }
@@ -894,3 +899,5 @@ details.fold > summary:focus-visible { outline: 2px solid var(--accent); outline
 .role > details.fold { margin: 4px 0 12px; display: flex; flex-direction: column; gap: 12px; }
 .role > details.fold[open] > summary { margin-bottom: 0; }
 .sub > details.fold { display: flex; flex-direction: column; gap: 8px; }
+
+.subnav a.dangerlink, nav a.dangerlink { color: var(--bad); }
