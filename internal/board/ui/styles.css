@@ -901,3 +901,8 @@ details.fold > summary:focus-visible { outline: 2px solid var(--accent); outline
 .sub > details.fold { display: flex; flex-direction: column; gap: 8px; }
 
 .subnav a.dangerlink, nav a.dangerlink { color: var(--bad); }
+
+.siterow .btn.small { flex: none; font-size: 12.5px; padding: 6px 10px; }
+.siterow .btn.small.on { color: var(--bad); }
+.sitepass { margin: 6px 0 4px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--canvas); display: flex; flex-direction: column; gap: 6px; }
+.sitepass input { flex: 1 1 0; min-width: 0; }

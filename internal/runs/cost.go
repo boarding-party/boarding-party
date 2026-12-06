@@ -171,6 +171,10 @@ func (s *Service) Status(now time.Time) (Status, error) {
 		return Status{}, err
 	}
 	p, err := s.Store.Project()
+	if errors.Is(err, store.ErrNotFound) {
+		// Not saved yet: the defaults, so the board's header still shows.
+		p, err = project.Project{}, nil
+	}
 	if err != nil {
 		return Status{}, fmt.Errorf("load project: %w", err)
 	}

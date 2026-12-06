@@ -109,7 +109,9 @@ export function fromProject(p) {
     // Not edited here, but carried so a save never drops them.
     resources: p.resources || null,
     logins: p.logins || [],
-    siteAuth: { site: '', username: '', password: '', ...(p.siteAuth || {}) },
+    // The site password belongs to one site row, matched by origin.
+    siteAuth: { site: (p.siteAuth && p.siteAuth.site) || '', username: (p.siteAuth && p.siteAuth.username) || '', password: (p.siteAuth && p.siteAuth.password) || '',
+      row: (p.siteAuth && (sites.find((x) => originOf(x.v) && originOf(x.v) === originOf(p.siteAuth.site)) || {}).id) || '' },
     allowFrom: [...((p.inbox && p.inbox.allowFrom) || [])],
     authServId: (p.inbox && p.inbox.authServId) || '',
     roles: (p.roles || []).map((r) => ({
@@ -165,11 +167,18 @@ function identityWarnings(rows) {
 
 const vals = (rows) => rows.map((x) => x.v.trim()).filter(Boolean);
 
-// siteAuthToJSON returns the site password to save, null once its username
-// and password are both cleared. The password is kept exactly as typed.
-function siteAuthToJSON(a) {
+// originOf is a URL's scheme://host[:port], lower case, '' if it isn't one.
+function originOf(u) {
+  try { return new URL(String(u).trim()).origin.toLowerCase(); } catch (_) { return ''; }
+}
+
+// siteAuthToJSON returns the site password to save, for its site row, null
+// once its username and password are both cleared. The password is kept
+// exactly as typed.
+function siteAuthToJSON(a, sites) {
   if (!a || !(a.username.trim() || a.password)) return null;
-  return { site: a.site.trim(), username: a.username.trim(), password: a.password };
+  const r = (sites || []).find((x) => x.id === a.row);
+  return { site: (r ? r.v : a.site).trim(), username: a.username.trim(), password: a.password };
 }
 
 export function toJSON(d) {
@@ -187,7 +196,7 @@ export function toJSON(d) {
     ...(d.dailyBudget.trim() !== '' && isFinite(Number(d.dailyBudget)) ? { dailyBudget: Number(d.dailyBudget) } : {}),
     ...(d.resources ? { resources: d.resources } : {}),
     ...(d.logins.length ? { logins: d.logins } : {}),
-    ...(siteAuthToJSON(d.siteAuth) ? { siteAuth: siteAuthToJSON(d.siteAuth) } : {}),
+    ...(siteAuthToJSON(d.siteAuth, d.sites) ? { siteAuth: siteAuthToJSON(d.siteAuth, d.sites) } : {}),
     ...(d.allowFrom.length || d.authServId.trim() ? { inbox: { allowFrom: d.allowFrom, ...(d.authServId.trim() ? { authServId: d.authServId.trim() } : {}) } } : {}),
     roles: d.roles.map((r) => ({
       name: r.name.trim(),
@@ -388,14 +397,12 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
   if (section === 'sites') {
     body = html`<div class="card">
         <h2>Sites and hosts</h2>
-        <${ListField} label="Sites" hint="Staging URLs the cast may open, starting with https://. Never point it at production."
-          rows=${draft.sites} placeholder="https://staging.example.com" addLabel="Add site" warn=${siteWarning}
-          onChange=${(fn) => edit((d) => fn(d.sites))} />
+        <${SitesField} rows=${draft.sites} auth=${draft.siteAuth} warn=${siteWarning}
+          onChange=${(fn) => edit((d) => fn(d))} />
         <${ListField} label="Extra hosts" hint="Other hosts the site loads from or links to, such as fonts, a CDN, a sign-in or payment provider. Runs can reach only these and the sites. Hosts you allow from a run's blocked list land here; remove one to block it again."
           rows=${draft.extraHosts} placeholder="cdn.example.com" addLabel="Add host"
           onChange=${(fn) => edit((d) => fn(d.extraHosts))} />
-      </div>
-      <${SiteAuthCard} auth=${draft.siteAuth} sites=${vals(draft.sites)} onChange=${(fn) => edit((d) => fn(d.siteAuth))} />`;
+      </div>`;
   } else if (section === 'agent') {
     body = html`<${AgentKeyCard} />`;
   } else if (section === 'danger') {
@@ -605,39 +612,54 @@ function AssistantsCard({ name }) {
     <pre class="code astcode">${cur.text}</pre>
     <div class="row">
       <button class="btn" type="button" onClick=${copy}>${copied ? 'Copied' : 'Copy'}</button>
-      ${target === null ? html`<span class="warn">Put your kubectl context and this project's namespace in place of <code><context></code> and <code><namespace></code>.</span>`
-        : target && !target.context ? html`<span class="warn">Put the kubectl context of the project's cluster in place of <code><context></code>.</span>` : null}
+      ${target === null ? html`<span class="warn">Put your kubectl context and this project's namespace in place of <code>${'<context>'}</code> and <code>${'<namespace>'}</code>.</span>`
+        : target && !target.context ? html`<span class="warn">Put the kubectl context of the project's cluster in place of <code>${'<context>'}</code>.</span>` : null}
     </div>
   </div>`;
 }
 
-// SiteAuthCard edits the browser sign-in box (HTTP basic auth) that keeps a
-// staging site private. Every persona's browser answers it on that site
-// only; the AI never sees it.
-function SiteAuthCard({ auth, sites, onChange }) {
-  const site = auth.site || sites[0] || '';
-  const set = (k) => (e) => { const v = e.currentTarget.value; onChange((a) => { a.site = a.site || site; a[k] = v; }); };
-  const on = !!(auth.username.trim() || auth.password);
-  return html`<div class="card">
-    <h2>Site password</h2>
-    <p class="hint">If your staging site asks for a username and password in a browser box before it shows anything, enter them here. The personas' browsers answer that box on this site only, and the AI never sees them. Leave both empty if the site doesn't ask.</p>
-    ${sites.length > 1 ? html`<div class="field">
-        <label for="sa-site">Site</label>
-        <select id="sa-site" value=${site} onChange=${set('site')}>
-          ${(sites.includes(site) ? sites : [site, ...sites]).map((s) => html`<option value=${s}>${s}</option>`)}
-        </select>
-      </div>` : null}
+// SitesField edits the sites, each with its own "Needs a password" for a
+// site behind the browser's sign-in box (HTTP basic auth). One site can have
+// one for now: the personas' browsers answer it on that site only, and the
+// AI never sees it.
+function SitesField({ rows, auth, warn, onChange }) {
+  const on = (x) => auth.row === x.id;
+  const setAuth = (k) => (e) => { const v = e.currentTarget.value; onChange((d) => { d.siteAuth[k] = v; }); };
+  return html`
     <div class="field">
-      <label for="sa-user">Username</label>
-      <input id="sa-user" value=${auth.username} autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-bwignore onInput=${set('username')} />
-    </div>
-    <div class="field">
-      <label for="sa-pass">Password</label>
-      <input id="sa-pass" type="password" value=${auth.password} autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore onInput=${set('password')} />
-    </div>
-    ${on && !auth.username.trim() ? html`<span class="warn">Add the username too, or the save is refused.</span>` : null}
-    ${on && !auth.password ? html`<span class="warn">Add the password too, or the save is refused.</span>` : null}
-  </div>`;
+      <label>Sites</label>
+      <span class="hint">Staging URLs the cast may open, starting with https://. Never point it at production.</span>
+      <div class="list">
+        ${rows.map((x, i) => {
+          const w = warn ? warn(x.v) : '';
+          return html`<div key=${x.id} class=${on(x) ? 'siterow locked' : 'siterow'}>
+            <div class="row nowrap">
+              <input value=${x.v} placeholder="https://staging.example.com" aria-label=${'Site ' + (i + 1)}
+                onInput=${(e) => { const v = e.currentTarget.value; onChange((d) => { d.sites[i].v = v; }); }} />
+              <button class=${'btn ghost small' + (on(x) ? ' on' : '')} type="button" aria-pressed=${on(x)}
+                title="For a site that asks for a username and password in a browser box"
+                onClick=${() => onChange((d) => { d.siteAuth.row = on(x) ? '' : x.id; if (on(x)) { d.siteAuth.username = ''; d.siteAuth.password = ''; } })}>
+                ${on(x) ? 'Remove password' : 'Needs a password'}</button>
+              <button class="btn icon" type="button" title="Remove" aria-label=${'Remove ' + (x.v || 'site')}
+                onClick=${() => onChange((d) => { if (d.siteAuth.row === x.id) { d.siteAuth.row = ''; d.siteAuth.username = ''; d.siteAuth.password = ''; } d.sites.splice(i, 1); })}>×</button>
+            </div>
+            ${w ? html`<div class="warn">${w}</div>` : null}
+            ${on(x) ? html`<div class="sitepass">
+                <span class="hint">The browser box this site shows before anything else. The personas' browsers answer it here only; the AI never sees it.</span>
+                <div class="row nowrap">
+                  <input aria-label="Site username" placeholder="Username" value=${auth.username} autocomplete="off" spellcheck="false"
+                    data-1p-ignore data-lpignore="true" data-bwignore onInput=${setAuth('username')} />
+                  <input aria-label="Site password" placeholder="Password" type="password" value=${auth.password} autocomplete="new-password"
+                    data-1p-ignore data-lpignore="true" data-bwignore onInput=${setAuth('password')} />
+                </div>
+                ${auth.username.trim() && auth.password ? null : html`<span class="warn">Give both the username and the password, or the save is refused.</span>`}
+              </div>` : null}
+          </div>`;
+        })}
+      </div>
+      <div><button class="btn ghost" type="button" onClick=${() => onChange((d) => { d.sites.push(row()); })}>Add site</button></div>
+      ${auth.row ? html`<span class="hint">One site can have a password for now.</span>` : null}
+    </div>`;
 }
 
 function ListField({ label, hint, rows, placeholder, addLabel, warn, onChange }) {

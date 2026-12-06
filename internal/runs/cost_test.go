@@ -136,3 +136,15 @@ func TestStatusIncludesCalendarDue(t *testing.T) {
 		t.Fatalf("due[1] = %+v", d)
 	}
 }
+
+// Before its first save a project has no file yet: the board still asks
+// for the status, and gets the defaults instead of an error.
+func TestStatusBeforeTheProjectIsSaved(t *testing.T) {
+	st, err := emptySvc(t).Status(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.DailyBudget != project.DefaultDailyBudget || st.Timezone != project.DefaultTimezone || st.Paused || len(st.Due) != 0 {
+		t.Fatalf("%+v", st)
+	}
+}
