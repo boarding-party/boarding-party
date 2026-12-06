@@ -35,6 +35,7 @@ import (
 	"github.com/boarding-party/boardingparty/internal/files"
 	"github.com/boarding-party/boardingparty/internal/inbox"
 	"github.com/boarding-party/boardingparty/internal/live"
+	"github.com/boarding-party/boardingparty/internal/ownermcp"
 	"github.com/boarding-party/boardingparty/internal/project"
 	"github.com/boarding-party/boardingparty/internal/rewind"
 	"github.com/boarding-party/boardingparty/internal/runs"
@@ -430,6 +431,7 @@ func start(ctx context.Context, dir string, projectYAML []byte, duration time.Du
 	top := http.NewServeMux()
 	top.Handle("/api", routes)
 	top.Handle("/api/", routes)
+	top.Handle("/mcp", ownermcp.Handler(routes))
 	top.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		board.PageHeaders(w.Header(), r.URL.Path, "'none'")
 		static.ServeHTTP(w, r)

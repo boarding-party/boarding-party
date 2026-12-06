@@ -38,6 +38,7 @@ import (
 	"github.com/boarding-party/boardingparty/internal/launcher"
 	"github.com/boarding-party/boardingparty/internal/live"
 	"github.com/boarding-party/boardingparty/internal/mcpserver"
+	"github.com/boarding-party/boardingparty/internal/ownermcp"
 	"github.com/boarding-party/boardingparty/internal/rewind"
 	"github.com/boarding-party/boardingparty/internal/runs"
 	"github.com/boarding-party/boardingparty/internal/sched"
@@ -125,6 +126,7 @@ func newServers(cfg config, svc *runs.Service, st *store.Store, hub *live.Hub, m
 	top := http.NewServeMux()
 	top.Handle("/api", routes)
 	top.Handle("/api/", routes)
+	top.Handle("/mcp", ownermcp.Handler(routes))
 	top.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		frame := "'none'"
 		if cfg.Frame != nil {

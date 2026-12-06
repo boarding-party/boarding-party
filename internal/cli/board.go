@@ -81,6 +81,9 @@ type boardOpts struct {
 	port       int
 	noOpen     bool
 	adminToken string
+	// target is where this CLI reached the director, for the board's
+	// "AI assistants" lines. Nil for the dev director.
+	target *board.Target
 	// in, when set (stdin on a terminal), gives a fresh link on each Enter.
 	in io.Reader
 }
@@ -100,7 +103,7 @@ func runBoard(ctx context.Context, fw board.Forwarder, o boardOpts, out io.Write
 		return fmt.Errorf("listen on 127.0.0.1:%d: %w", o.port, err)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
-	h, err := board.NewHandler(board.Config{Port: port, Proxy: p})
+	h, err := board.NewHandler(board.Config{Port: port, Proxy: p, Target: o.target})
 	if err != nil {
 		l.Close()
 		return err
@@ -176,6 +179,12 @@ func (g *globals) serveBoard(ctx context.Context, cfg *rest.Config, ns string, o
 	}
 	if isTerminal() {
 		o.in = os.Stdin
+	}
+	o.target = &board.Target{Context: g.kubeContext, Namespace: ns}
+	if o.target.Context == "" {
+		if _, cur, err := kubeContexts(); err == nil {
+			o.target.Context = cur
+		}
 	}
 	return runBoard(ctx, &kubeForwarder{cfg: cfg, ns: ns}, o, out)
 }

@@ -839,3 +839,23 @@ func TestDeepPathGetsBase(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetTellsTheBoardWhereTheCLIConnects(t *testing.T) {
+	var hits atomic.Int32
+	p := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) })
+	h, err := NewHandler(Config{Port: testPort, Proxy: p, Target: &Target{Context: "gke_x", Namespace: "shop"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := do(h, httptest.NewRequest("GET", "/"+TargetPath, nil)); w.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out: %d", w.Code)
+	}
+	w := do(h, authed(h, httptest.NewRequest("GET", "/"+TargetPath, nil)))
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"context":"gke_x","namespace":"shop"}` || hits.Load() != 0 {
+		t.Fatalf("target: %d %q, proxied %d", w.Code, w.Body.String(), hits.Load())
+	}
+	h, _ = newHandlerWith(t, p, nil)
+	if w := do(h, authed(h, httptest.NewRequest("GET", "/"+TargetPath, nil))); hits.Load() != 1 {
+		t.Fatalf("without a target the director answers: %d, proxied %d", w.Code, hits.Load())
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"crypto/subtle"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"io/fs"
 	"net/http"
@@ -66,7 +67,20 @@ type Config struct {
 	Proxy   http.Handler     // the director, for every path: it serves the UI and the API
 	LinkTTL time.Duration    // default DefaultLinkTTL
 	Now     func() time.Time // default time.Now
+	// Target is where the CLI reaches the director, served at TargetPath so
+	// the board can show the line that connects an AI assistant. Optional.
+	Target *Target
 }
+
+// Target is a director's kubeconfig context and namespace.
+type Target struct {
+	Context   string `json:"context"`
+	Namespace string `json:"namespace"`
+}
+
+// TargetPath is where the board server answers with its Target, beside the
+// director's own paths (never under /api).
+const TargetPath = "board-target.json"
 
 // Handler is the guarded board server.
 type Handler struct {
@@ -149,6 +163,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if !safeMethod(r.Method) && h.crossSite(r) {
 		http.Error(w, "forbidden: cross-site request", http.StatusForbidden)
+		return
+	}
+	if h.cfg.Target != nil && r.URL.Path == "/"+TargetPath && safeMethod(r.Method) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		json.NewEncoder(w).Encode(h.cfg.Target)
 		return
 	}
 	// The director serves the UI and the API; the proxy sets the headers on

@@ -360,6 +360,24 @@ boardingparty get <run-id> --out ./evidence -n bp-todomvc
 `setup` is the install step on its own, for when you want to review it first.
 `get` downloads the recording and the trace.
 
+### AI assistants (MCP)
+
+Each project is also an MCP server, so an assistant such as Claude Code,
+Cursor or Codex can do what the board does: read and change the project, add
+personas and stories, start runs and replays, and read the bugs. Connect one
+per project:
+
+```
+claude mcp add todomvc -- boardingparty mcp --context <context> -n bp-todomvc
+```
+
+The board's Project page, under AI assistants, has the exact line for each
+assistant. `boardingparty mcp` reaches the director the way the other
+commands do, through a port-forward with your kubectl credentials, and never
+asks which project you mean. Passwords stay on the board: the assistant sees
+"(saved on the board)" in their place, and a password it tries to set is
+refused. Runs it starts cost money like any other, within the daily budget.
+
 ### Cleaning up
 
 ```

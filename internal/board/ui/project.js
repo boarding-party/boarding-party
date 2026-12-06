@@ -7,6 +7,7 @@
 import { useState, useEffect, useRef } from './vendor/hooks.module.js';
 import { html, api, confirmDialog, dialogOpen, useProfileFields } from './lib.js';
 import { MODELS, scheduleSummary, profileSummary, storyOptionsSummary } from './form-rules.js';
+import { mcpSetups } from './assistants.js';
 
 // ---- model --------------------------------------------------------------
 // The draft carries a stable id on every repeatable row so inputs keep focus
@@ -389,6 +390,8 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
       <${SiteAuthCard} auth=${draft.siteAuth} sites=${vals(draft.sites)} onChange=${(fn) => edit((d) => fn(d.siteAuth))} />`;
   } else if (section === 'agent') {
     body = html`<${AgentKeyCard} />`;
+  } else if (section === 'assistants') {
+    body = html`<${AssistantsCard} name=${baseline.name || draft.name} />`;
   } else if (section === 'inbox') {
     body = html`<${InboxCard} allowFrom=${draft.allowFrom} authServId=${draft.authServId} onChange=${(fn) => edit((d) => fn(d))} />`;
   } else if (section === 'files') {
@@ -485,6 +488,7 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
           ${link('#/project/sites', 'Sites and hosts', section === 'sites', changed('sites', 'extraHosts', 'siteAuth'))}
           ${link('#/project/agent', 'Agent key', section === 'agent', false)}
           ${link('#/project/inbox', 'Inbox', section === 'inbox', changed('inbox'))}
+          ${link('#/project/assistants', 'AI assistants', section === 'assistants', false)}
           ${link('#/project/files', 'Test files', section === 'files', false)}
           ${link('#/project/roles', html`Roles <span class="count">${draft.roles.length}</span>`, section === 'roles' && !roleN,
             JSON.stringify(cur.roles) !== JSON.stringify(base.roles || []))}
@@ -502,6 +506,38 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
 }
 
 // ---- pieces -------------------------------------------------------------
+
+// AssistantsCard shows how to connect an AI assistant (Claude Code, Cursor
+// and others) to this project's MCP server, with the context and namespace
+// the CLI's board server reports.
+function AssistantsCard({ name }) {
+  const [target, setTarget] = useState(undefined);
+  const [tab, setTab] = useState('claude-code');
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    fetch('board-target.json', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null)).then((t) => setTarget(t && t.namespace ? t : null)).catch(() => setTarget(null));
+  }, []);
+  const setups = mcpSetups(name, target);
+  const cur = setups.find((x) => x.id === tab) || setups[0];
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(cur.text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch (_) { /* select it by hand */ }
+  };
+  return html`<div class="card">
+    <h2>AI assistants</h2>
+    <p class="hint">Connect an AI assistant to this project. It can read and change the project, add personas and stories, start runs and read the bugs they find, the same as this board. Passwords stay here: it never sees or sets them. Runs it starts cost money like any other, within the daily budget.</p>
+    <p class="hint">It needs the boardingparty command on the computer the assistant runs on, signed in to the cluster with kubectl.</p>
+    <div class="mailtabs asttabs" role="tablist">
+      ${setups.map((x) => html`<button key=${x.id} type="button" role="tab" aria-selected=${x.id === cur.id} class=${x.id === cur.id ? 'on' : ''} onClick=${() => { setTab(x.id); setCopied(false); }}>${x.label}</button>`)}
+    </div>
+    <p class="hint">${cur.where}</p>
+    <pre class="code astcode">${cur.text}</pre>
+    <div class="row">
+      <button class="btn" type="button" onClick=${copy}>${copied ? 'Copied' : 'Copy'}</button>
+      ${target === null ? html`<span class="warn">Put your kubectl context and this project's namespace in place of <code><context></code> and <code><namespace></code>.</span>` : null}
+    </div>
+  </div>`;
+}
 
 // SiteAuthCard edits the browser sign-in box (HTTP basic auth) that keeps a
 // staging site private. Every persona's browser answers it on that site
