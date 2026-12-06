@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/boarding-party/boardingparty/pkg/install"
 	"io"
 	"log"
 	"net"
@@ -84,6 +85,9 @@ type boardOpts struct {
 	// target is where this CLI reached the director, for the board's
 	// "AI assistants" lines. Nil for the dev director.
 	target *board.Target
+	// remove deletes the project from the cluster, for the board's Delete
+	// project button. Nil for the dev director.
+	remove func(ctx context.Context, out io.Writer) error
 	// in, when set (stdin on a terminal), gives a fresh link on each Enter.
 	in io.Reader
 }
@@ -103,7 +107,7 @@ func runBoard(ctx context.Context, fw board.Forwarder, o boardOpts, out io.Write
 		return fmt.Errorf("listen on 127.0.0.1:%d: %w", o.port, err)
 	}
 	port := l.Addr().(*net.TCPAddr).Port
-	h, err := board.NewHandler(board.Config{Port: port, Proxy: p, Target: o.target})
+	h, err := board.NewHandler(board.Config{Port: port, Proxy: p, Target: o.target, Remove: o.remove})
 	if err != nil {
 		l.Close()
 		return err
@@ -185,6 +189,23 @@ func (g *globals) serveBoard(ctx context.Context, cfg *rest.Config, ns string, o
 		if _, cur, err := kubeContexts(); err == nil {
 			o.target.Context = cur
 		}
+	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	o.remove = func(rctx context.Context, w io.Writer) error {
+		d, err := install.NewLeaveDeps(cfg)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "deleting the project in %s, from the board\n", clean(ns))
+		w = io.MultiWriter(w, out)
+		if err := install.Leave(rctx, d, install.LeaveOptions{Namespace: ns, Timeout: 3 * time.Minute}, w); err != nil {
+			return err
+		}
+		// The director is gone, so is the board: stop once the page has
+		// had the last line.
+		time.AfterFunc(3*time.Second, stop)
+		return nil
 	}
 	return runBoard(ctx, &kubeForwarder{cfg: cfg, ns: ns}, o, out)
 }

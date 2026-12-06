@@ -859,3 +859,65 @@ func TestTargetTellsTheBoardWhereTheCLIConnects(t *testing.T) {
 		t.Fatalf("without a target the director answers: %d, proxied %d", w.Code, hits.Load())
 	}
 }
+
+func TestRemoveDeletesTheProjectOnlyWhenConfirmed(t *testing.T) {
+	var removed atomic.Int32
+	p := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Errorf("proxied %s", r.URL.Path) })
+	h, err := NewHandler(Config{Port: testPort, Proxy: p, Target: &Target{Context: "c", Namespace: "shop"},
+		Remove: func(ctx context.Context, out io.Writer) error {
+			removed.Add(1)
+			io.WriteString(out, "deleted deployment bp-director\n")
+			return nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(body, ctype string, signedIn bool, extra map[string]string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/"+RemovePath, strings.NewReader(body))
+		if ctype != "" {
+			r.Header.Set("Content-Type", ctype)
+		}
+		for k, v := range extra {
+			r.Header.Set(k, v)
+		}
+		if signedIn {
+			r = authed(h, r)
+		}
+		return do(h, r)
+	}
+	if w := do(h, authed(h, httptest.NewRequest("GET", "/"+TargetPath, nil))); !strings.Contains(w.Body.String(), `"canRemove":true`) {
+		t.Fatalf("target: %s", w.Body.String())
+	}
+	cases := []struct {
+		name, body, ctype string
+		signedIn          bool
+		extra             map[string]string
+		code              int
+	}{
+		{"signed out", `{"confirm":"shop"}`, "application/json", false, nil, 401},
+		{"wrong name", `{"confirm":"blog"}`, "application/json", true, nil, 400},
+		{"form post", `confirm=shop`, "application/x-www-form-urlencoded", true, nil, 415},
+		{"cross site", `{"confirm":"shop"}`, "application/json", true, map[string]string{"Sec-Fetch-Site": "cross-site"}, 403},
+	}
+	for _, c := range cases {
+		if w := post(c.body, c.ctype, c.signedIn, c.extra); w.Code != c.code {
+			t.Errorf("%s: %d %s", c.name, w.Code, w.Body.String())
+		}
+	}
+	if removed.Load() != 0 {
+		t.Fatal("removed without a good confirmation")
+	}
+	w := post(`{"confirm":" shop "}`, "application/json", true, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "deleted deployment bp-director") || !strings.Contains(w.Body.String(), RemoveDone) || removed.Load() != 1 {
+		t.Fatalf("remove: %d %q (%d)", w.Code, w.Body.String(), removed.Load())
+	}
+	// Without Remove (the cloud's board, or the dev director) there is none.
+	h2, _ := NewHandler(Config{Port: testPort, Proxy: http.NotFoundHandler(), Target: &Target{Context: "c", Namespace: "shop"}})
+	r := authedOn(h2, httptest.NewRequest("POST", "/"+RemovePath, strings.NewReader(`{"confirm":"shop"}`)))
+	r.Header.Set("Content-Type", "application/json")
+	if w := do(h2, r); w.Code != 404 {
+		t.Fatalf("no remover: %d", w.Code)
+	}
+}
+
+func authedOn(h *Handler, r *http.Request) *http.Request { return authed(h, r) }

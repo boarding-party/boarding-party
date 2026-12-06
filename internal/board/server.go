@@ -10,13 +10,16 @@ package board
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strconv"
@@ -70,6 +73,10 @@ type Config struct {
 	// Target is where the CLI reaches the director, served at TargetPath so
 	// the board can show the line that connects an AI assistant. Optional.
 	Target *Target
+	// Remove deletes the project from its cluster (install.Leave with the
+	// CLI's credentials), writing progress to out. Offered at RemovePath
+	// when set with a Target; the board asks for the namespace typed back.
+	Remove func(ctx context.Context, out io.Writer) error
 }
 
 // Target is a director's kubeconfig context and namespace.
@@ -79,8 +86,14 @@ type Target struct {
 }
 
 // TargetPath is where the board server answers with its Target, beside the
-// director's own paths (never under /api).
-const TargetPath = "board-target.json"
+// director's own paths (never under /api). RemovePath takes a POST of
+// {"confirm": "<namespace>"} and streams the deletion, ending with
+// RemoveDone on success.
+const (
+	TargetPath = "board-target.json"
+	RemovePath = "board-remove"
+	RemoveDone = "✓ project deleted"
+)
 
 // Handler is the guarded board server.
 type Handler struct {
@@ -90,9 +103,10 @@ type Handler struct {
 	cookie  string
 	session string // the cookie value; never printed, never in a URL
 
-	mu      sync.Mutex
-	nonce   string // current launch key; "" once used
-	expires time.Time
+	mu       sync.Mutex
+	nonce    string // current launch key; "" once used
+	removing sync.Mutex
+	expires  time.Time
 }
 
 // NewHandler returns the guarded handler: /api/* goes to cfg.Proxy, the rest
@@ -168,7 +182,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.cfg.Target != nil && r.URL.Path == "/"+TargetPath && safeMethod(r.Method) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
-		json.NewEncoder(w).Encode(h.cfg.Target)
+		json.NewEncoder(w).Encode(struct {
+			Target
+			CanRemove bool `json:"canRemove,omitempty"`
+		}{*h.cfg.Target, h.cfg.Remove != nil})
+		return
+	}
+	if r.URL.Path == "/"+RemovePath && r.Method == http.MethodPost && h.cfg.Remove != nil && h.cfg.Target != nil {
+		h.remove(w, r)
 		return
 	}
 	// The director serves the UI and the API; the proxy sets the headers on
@@ -177,6 +198,54 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Del(k)
 	}
 	h.cfg.Proxy.ServeHTTP(w, r)
+}
+
+// remove deletes the project once the namespace is typed back. The work
+// goes on if the tab closes; one deletion at a time.
+func (h *Handler) remove(w http.ResponseWriter, r *http.Request) {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+		http.Error(w, "content type must be application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	var in struct {
+		Confirm string `json:"confirm"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&in); err != nil || strings.TrimSpace(in.Confirm) != h.cfg.Target.Namespace {
+		http.Error(w, "type the project's namespace to confirm", http.StatusBadRequest)
+		return
+	}
+	if !h.removing.TryLock() {
+		http.Error(w, "the project is already being deleted", http.StatusConflict)
+		return
+	}
+	defer h.removing.Unlock()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	out := &flushWriter{w: w}
+	if err := h.cfg.Remove(context.WithoutCancel(r.Context()), out); err != nil {
+		fmt.Fprintf(out, "✗ %s\n", err)
+		return
+	}
+	fmt.Fprintln(out, RemoveDone)
+}
+
+// flushWriter sends each write to the browser as it happens; a closed tab
+// only stops the writes.
+type flushWriter struct {
+	w    http.ResponseWriter
+	gone bool
+}
+
+func (f *flushWriter) Write(p []byte) (int, error) {
+	if !f.gone {
+		if _, err := f.w.Write(p); err != nil {
+			f.gone = true
+		} else if fl, ok := f.w.(http.Flusher); ok {
+			fl.Flush()
+		}
+	}
+	return len(p), nil
 }
 
 func (h *Handler) hasSession(r *http.Request) bool {

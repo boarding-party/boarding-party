@@ -23,6 +23,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	agentsv1 "github.com/tiny-systems/tiny/api/v1alpha1"
+
+	"github.com/boarding-party/boardingparty/pkg/install"
 )
 
 const leaveNS = "bp"
@@ -67,7 +69,7 @@ func (e *leaveEnv) reset() {
 }
 
 type leaveEnv struct {
-	d     leaveDeps
+	d     install.LeaveDeps
 	kube  *kubefake.Clientset
 	ctrl  ctrlclient.Client
 	mu    sync.Mutex
@@ -126,7 +128,7 @@ func newLeaveEnv(t *testing.T, kubeObjs []runtime.Object, sessions ...*agentsv1.
 		b = b.WithObjects(s)
 	}
 	e.ctrl = b.Build()
-	e.d = leaveDeps{kube: e.kube, ctrl: e.ctrl, poll: 2 * time.Millisecond}
+	e.d = install.LeaveDeps{Kube: e.kube, Ctrl: e.ctrl, Poll: 2 * time.Millisecond}
 	return e
 }
 
@@ -140,7 +142,7 @@ func runPod(session string) *corev1.Pod {
 }
 
 func opts(yes, keep bool) leaveOpts {
-	return leaveOpts{ns: leaveNS, yes: yes, keepData: keep, interactive: false, timeout: 2 * time.Second, in: strings.NewReader("")}
+	return leaveOpts{LeaveOptions: install.LeaveOptions{Namespace: leaveNS, KeepData: keep, Timeout: 2 * time.Second}, yes: yes, interactive: false, in: strings.NewReader("")}
 }
 
 func exists(t *testing.T, e *leaveEnv, group, res, name string) bool {
@@ -316,7 +318,7 @@ func TestLeaveWaitTimesOut(t *testing.T) {
 	// A lingering run pod with no session to trigger its removal.
 	e := newLeaveEnv(t, append(directorObjs(true), runPod("bp-run-9")))
 	o := opts(true, false)
-	o.timeout = 30 * time.Millisecond
+	o.Timeout = 30 * time.Millisecond
 	err := runLeave(context.Background(), e.d, o, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "timed out") || !strings.Contains(err.Error(), "scaled to 0 and still installed") {
 		t.Fatalf("want timeout naming the true state, got %v", err)
@@ -352,7 +354,7 @@ func TestLeaveDeletesSessionThatAppearsDuringStop(t *testing.T) {
 func TestLeaveSurvivesMissingSessionCRD(t *testing.T) {
 	e := newLeaveEnv(t, directorObjs(true))
 	noMatch := &meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "tinysystems.io", Kind: "Session"}}
-	e.d.ctrl = interceptor.NewClient(e.ctrl.(ctrlclient.WithWatch), interceptor.Funcs{
+	e.d.Ctrl = interceptor.NewClient(e.ctrl.(ctrlclient.WithWatch), interceptor.Funcs{
 		List: func(ctx context.Context, c ctrlclient.WithWatch, l ctrlclient.ObjectList, o ...ctrlclient.ListOption) error {
 			if _, ok := l.(*agentsv1.SessionList); ok {
 				return noMatch

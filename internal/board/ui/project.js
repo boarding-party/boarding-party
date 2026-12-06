@@ -463,7 +463,8 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
             <span class="hint">The language the personas' browser asks for. Pages use it to format dates and numbers, so en-GB shows 03/11/2026 and en-US shows 11/3/2026.</span>
           </div>
         </div>
-      </div>`;
+      </div>
+      <${DeleteProjectCard} />`;
   }
 
   const link = (href, label, on, edited, cls = '') => html`<a href=${href} class=${[cls, on ? 'on' : ''].join(' ').trim()} aria-current=${on ? 'page' : undefined}>
@@ -506,6 +507,51 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
 }
 
 // ---- pieces -------------------------------------------------------------
+
+// DeleteProjectCard removes the project from its cluster: the director and
+// its data, through the CLI's board server, which holds the kube
+// credentials. A board opened another way says how instead.
+function DeleteProjectCard() {
+  const [target, setTarget] = useState(undefined);
+  const [typed, setTyped] = useState('');
+  const [log, setLog] = useState('');
+  const [state, setState] = useState(''); // '', 'deleting', 'done', 'failed'
+  useEffect(() => {
+    fetch('board-target.json', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null)).then((t) => setTarget(t && t.namespace ? t : null)).catch(() => setTarget(null));
+  }, []);
+  if (target === undefined) return null;
+  const ns = target && target.namespace;
+  const run = async () => {
+    if (!(await confirmDialog(`Delete the project in ${ns} for good? Its runs, journeys, bugs and recordings go with it.`, { confirm: 'Delete project', danger: true }))) return;
+    setState('deleting'); setLog('');
+    try {
+      const res = await fetch('board-remove', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: typed }) });
+      if (!res.ok) { setLog(await res.text()); setState('failed'); return; }
+      const rd = res.body.getReader(); const dec = new TextDecoder(); let all = '';
+      for (;;) { const { done, value } = await rd.read(); if (done) break; all += dec.decode(value, { stream: true }); setLog(all); }
+      setState(all.includes('✓ project deleted') ? 'done' : 'failed');
+    } catch (e) { setLog(String(e.message || e)); setState('failed'); }
+  };
+  return html`<div class="card dangercard">
+    <h2>Delete project</h2>
+    ${!target || !target.canRemove
+      ? html`<p class="hint">Delete it from where you opened this board: the project's page on boardingparty.io, or <code>boardingparty leave${ns ? ` -n ${ns}` : ''}</code> in a terminal.</p>`
+      : state === 'done'
+        ? html`<p>The project is deleted. This board stops in a moment; you can close the tab.</p><pre class="code astcode">${log}</pre>`
+        : html`
+          <p class="hint">Stops any run, then removes the director from ${ns}: its runs, journeys, bugs and recordings, for good. The namespace and tiny's parts in it stay. To keep the data, run <code>boardingparty leave --keep-data -n ${ns}</code> instead.</p>
+          <div class="field">
+            <label for="del-ns">Type <b>${ns}</b> to confirm</label>
+            <input id="del-ns" value=${typed} autocomplete="off" spellcheck="false" disabled=${state === 'deleting'} onInput=${(e) => setTyped(e.currentTarget.value)} />
+          </div>
+          <div class="row">
+            <button class="btn danger-solid" type="button" disabled=${typed.trim() !== ns || state === 'deleting'} onClick=${run}>${state === 'deleting' ? 'Deleting…' : 'Delete project'}</button>
+          </div>
+          ${log ? html`<pre class="code astcode" role="status">${log}</pre>` : null}
+          ${state === 'failed' ? html`<p class="warn">The project was not fully deleted. Fix what the log says, then delete again: it picks up where it stopped.</p>` : null}`}
+  </div>`;
+}
 
 // AssistantsCard shows how to connect an AI assistant (Claude Code, Cursor
 // and others) to this project's MCP server, with the context and namespace

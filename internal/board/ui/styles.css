@@ -284,6 +284,8 @@ fieldset.handoffs p { margin: 0; }
 .mailtabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
 .asttabs { flex-wrap: wrap; border-bottom: 1px solid var(--line-soft); margin: 12px 0 10px; }
 .asttabs button { padding: 8px 12px; }
+.dangercard { border-color: #EBC2B4; }
+.dangercard .row { margin-top: 10px; }
 pre.code.astcode { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 10px; }
 .mailnote { padding: 18px 16px; margin: 0; }
 .mailempty { text-align: center; color: var(--muted); padding: 40px 16px; }
