@@ -22,7 +22,7 @@ func newMCP(g *globals) *cobra.Command {
 		Long: "Connects an AI assistant (Claude Code, Cursor, VS Code, Codex...) to one project:\n" +
 			"it can read and change the project, start runs and read their bugs, as the board does.\n" +
 			"Passwords stay on the board. Add it to Claude Code with\n\n" +
-			"  claude mcp add <name> -- boardingparty mcp --context <context> -n <namespace>\n\n" +
+			"  claude mcp add -s user boardingparty-<project> -- boardingparty mcp --context <context> -n <namespace>\n\n" +
 			"The board's Project page shows the line for other assistants.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

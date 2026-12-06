@@ -368,7 +368,7 @@ personas and stories, start runs and replays, and read the bugs. Connect one
 per project:
 
 ```
-claude mcp add todomvc -- boardingparty mcp --context <context> -n bp-todomvc
+claude mcp add -s user boardingparty-todomvc -- boardingparty mcp --context <context> -n bp-todomvc
 ```
 
 The board's Project page, under AI assistants, has the exact line for each

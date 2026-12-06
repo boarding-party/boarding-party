@@ -2,11 +2,11 @@
 // CLI's `boardingparty mcp` for the director's context and namespace, in
 // each assistant's own config shape.
 
-// serverName is the MCP server's name in the assistant: the project's name
-// as a short slug.
+// serverName is the MCP server's name in the assistant: boardingparty- and
+// the project's name as a short slug, so it reads as this tool's.
 export function serverName(project) {
   const s = String(project || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-  return s || 'boardingparty';
+  return s ? 'boardingparty-' + s : 'boardingparty';
 }
 
 // shellWord quotes a word for a POSIX shell when it needs it.
@@ -22,7 +22,7 @@ export function mcpSetups(project, target) {
   const servers = (extra) => JSON.stringify({ [extra.key]: { [name]: { ...extra.more, command: 'boardingparty', args } } }, null, 2);
   const mcpServers = servers({ key: 'mcpServers', more: {} });
   return [
-    { id: 'claude-code', label: 'Claude Code', where: 'Run in a terminal:', text: ['claude', 'mcp', 'add', name, '--', 'boardingparty', ...args].map(shellWord).join(' ') },
+    { id: 'claude-code', label: 'Claude Code', where: 'Run in a terminal. -s user makes it work in every folder, not only the one you run it in:', text: ['claude', 'mcp', 'add', '-s', 'user', name, '--', 'boardingparty', ...args].map(shellWord).join(' ') },
     { id: 'claude-desktop', label: 'Claude Desktop', where: 'Add to claude_desktop_config.json (Settings, Developer, Edit config). If Claude can\'t find boardingparty, put its full path (which boardingparty) as the command.', text: mcpServers },
     { id: 'cursor', label: 'Cursor', where: 'Add to ~/.cursor/mcp.json, or .cursor/mcp.json in a project:', text: mcpServers },
     { id: 'vscode', label: 'VS Code', where: 'Add to .vscode/mcp.json in your workspace:', text: servers({ key: 'servers', more: { type: 'stdio' } }) },
