@@ -391,6 +391,12 @@ tiny's own objects and the namespace alone. Use `--keep-data` to keep the
 volume (and so your runs and recordings) for a later install. It asks before
 deleting; without a terminal you must pass `--yes`.
 
+The board can do the same: Project, General, Delete project. You type the
+namespace on the page, then again in the terminal running `boardingparty
+board`, because anything the board shows could otherwise press the button.
+A project in boardingparty.io is deleted from its page there, with your own
+access to the cluster.
+
 ## Developing
 
 `go vet ./... && go test -race ./...` runs the tests. To work on the board UI
