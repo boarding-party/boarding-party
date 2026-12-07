@@ -46,6 +46,8 @@ main { min-width: 0; }
 .runbar .stat { color: var(--muted); font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runbar .spend { overflow: visible; white-space: normal; }
 .runbar .bad-text { color: var(--bad); }
+.upnext h3.later.first { margin-top: 0; }
+.upnext .queuehint { margin: 0 0 6px; }
 .upnext h3.later { margin: 12px 0 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .runbar .stat b { color: var(--ink); font-weight: 600; }
 .grow { flex: 1; }

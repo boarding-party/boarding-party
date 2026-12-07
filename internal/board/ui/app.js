@@ -350,7 +350,7 @@ function RunStrip({ director, active, status, onChange }) {
     act(() => api('api/pause', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paused: pausing }) }));
   };
   const stop = async () => {
-    if (!(await confirmDialog('Stop this run now? Its recording so far is kept. The next run in Up next then starts; pause first to keep things quiet.', { confirm: 'Stop run', danger: true }))) return;
+    if (!(await confirmDialog('Stop this run now? Its recording so far is kept. The next scheduled run then starts; pause first to keep things quiet.', { confirm: 'Stop run', danger: true }))) return;
     act(() => api(`api/runs/${encodeURIComponent(active.id)}/stop`, { method: 'POST' }));
   };
   const state = director === 'ok' ? { dot: 'ok', label: 'Director ready' }
@@ -399,12 +399,12 @@ function RunsPage({ project, projectErr, runs, runsErr, queue, status, active, o
           : project ? html`<div class="runs-top">
               ${canStart ? null : html`<div class="empty"><b>Add a persona to start a run</b>
                 Your project has no personas yet. ${(project.roles || []).length ? html`<a href="#/project">Edit the project</a>.` : html`<a href="#/setup">Set it up</a>.`}</div>`}
-              ${queue.length || (status && status.due.length) ? html`<${UpNext} queue=${queue} due=${status ? status.due : []} zone=${status && status.timezone} onChange=${onStarted} />` : null}
             </div>` : null}
         ${runsErr ? html`<div class="note bad">Could not load runs: ${runsErr}</div>` : null}
-        ${runs && runs.length === 0 && project !== null
+        ${runs && runs.length === 0 && !queue.length && project !== null
           ? html`<div class="empty"><b>No runs yet.</b>Choose Start run to send the first persona in.</div>` : null}
-        ${runs && runs.length > 0 ? html`<${RunsBoard} runs=${runs} project=${project} />` : null}
+        ${runs && (runs.length > 0 || queue.length > 0) ? html`<${RunsBoard} runs=${runs} project=${project}
+            queue=${queue} status=${status} onQueueChange=${onStarted} />` : null}
       </div>
     </section>`;
 }
@@ -530,7 +530,7 @@ function StartRun({ project, active, status, onStarted, onClose }) {
         </select>
         <p class="hint">Plays the recorded steps back in a browser with fresh test data. No model, so it costs nothing.</p>
       </div>` : null}
-      ${active ? html`<div class="note">A run is active (<a href=${runHref(active.id)}>${active.persona} · ${active.story}</a>). A new run waits in Up next and starts when it finishes.</div>` : null}
+      ${active ? html`<div class="note">A run is active (<a href=${runHref(active.id)}>${active.persona} · ${active.story}</a>). A new run waits under Scheduled and starts when it finishes.</div>` : null}
       ${err ? html`<div class="note bad" role="alert">${err.charAt(0).toUpperCase() + err.slice(1)}</div>` : null}
       <div class="row end">
         <button class="btn" type="button" onClick=${onClose}>Cancel</button>
@@ -554,8 +554,11 @@ function StateTag({ state, wait }) {
   return html`<span class=${'tag ' + (STATE_TAG.get(s) || 'idle')}>${s || 'unknown'}</span>`;
 }
 
-// UpNext lists the runs the director will start next, oldest first.
-function UpNext({ queue, due, zone, onChange }) {
+// Scheduled is the Runs page's Scheduled tab: the runs queued to start,
+// oldest first, with why they wait, then the personas due on a schedule.
+function Scheduled({ queue, status, onChange }) {
+  const due = (status && status.due) || [];
+  const zone = status && status.timezone;
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const remove = async (q) => {
@@ -570,9 +573,16 @@ function UpNext({ queue, due, zone, onChange }) {
       onChange();
     }
   };
+  const held = status && status.paused ? 'Runs are paused: these start when you resume them.'
+    : status && status.overBudget ? `Today's budget is reached: these start after ${fmtReset(status.resetsAt, zone)}.`
+    : queue.length ? 'They start one at a time, in this order.' : '';
+  if (!queue.length && !due.length) {
+    return html`<div class="empty"><b>Nothing scheduled.</b>Runs you start while another runs, and personas due on a schedule, show here.</div>`;
+  }
   return html`
     <div class="card upnext">
-      <h2>Up next</h2>
+      ${queue.length ? html`<h3 class="later first">Queued <span class="muted">${queue.length}</span></h3>` : null}
+      ${held ? html`<p class="hint queuehint">${held}</p>` : null}
       <ul>${queue.map((q) => html`
         <li key=${q.id}>
           <span class="what"><b>${q.persona}</b> · ${q.story}</span>
@@ -581,7 +591,7 @@ function UpNext({ queue, due, zone, onChange }) {
             aria-label=${`Remove ${q.persona} · ${q.story} from the queue`} onClick=${() => remove(q)}>×</button>
         </li>`)}</ul>
       ${err ? html`<div class="note bad" role="alert">Could not remove the run: ${err}</div>` : null}
-      ${due.length ? html`<h3 class="later">Later</h3>
+      ${due.length ? html`<h3 class="later">On a schedule</h3>
         <ul>${due.slice(0, 5).map((d, i) => html`<li key=${i + d.persona}><span class="what">${d.persona} · ${fmtReset(d.at, zone)}</span>${d.reason ? html`<span class="why muted">${d.reason}</span>` : null}</li>`)}
           ${due.length > 5 ? html`<li class="muted">and ${due.length - 5} more</li>` : null}</ul>` : null}
     </div>`;
@@ -663,10 +673,12 @@ function dayLabel(d) {
   return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
 
-function RunsBoard({ runs, project }) {
+function RunsBoard({ runs, project, queue = [], status, onQueueChange }) {
   // Filters and view live in the address; the view also stays the
   // browser's default.
   const p = useParams();
+  const scheduled = p.state === 'scheduled';
+  const nScheduled = queue.length + ((status && status.due) || []).length;
   const f = { state: STATE_FILTERS.some(([k]) => k === p.state) ? p.state : 'all',
     persona: p.persona || '', story: p.story || '', bugs: p.bugs === '1', q: p.q || '' };
   const view = VIEWS.includes(p.view) ? p.view : (VIEWS.includes(stored(localStorage, VIEW_KEY, '')) ? stored(localStorage, VIEW_KEY, '') : 'cards');
@@ -700,10 +712,12 @@ function RunsBoard({ runs, project }) {
         ${coverage ? html`<span></span>` : html`<div class="chips">
           ${STATE_FILTERS.map(([k, label, t]) => {
             const n = base.filter(t).length;
-            return html`<button key=${k} type="button" class=${'chip' + (f.state === k ? ' on' : '') + (k === 'live' && n ? ' live' : '')}
-              aria-pressed=${f.state === k} onClick=${() => set({ state: k })}>${k === 'live' && n ? html`<span class="dot live"></span>` : null}${label} <span class="n">${n}</span></button>`;
+            const on = f.state === k && !scheduled;
+            return html`<button key=${k} type="button" class=${'chip' + (on ? ' on' : '') + (k === 'live' && n ? ' live' : '')}
+              aria-pressed=${on} onClick=${() => set({ state: k })}>${k === 'live' && n ? html`<span class="dot live"></span>` : null}${label} <span class="n">${n}</span></button>`;
           })}
           <button type="button" class=${'chip' + (f.bugs ? ' on' : '')} aria-pressed=${f.bugs} onClick=${() => set({ bugs: !f.bugs })}>With bugs</button>
+          <button type="button" class=${'chip' + (scheduled ? ' on' : '')} aria-pressed=${scheduled} onClick=${() => setParams({ state: 'scheduled' })}>Scheduled <span class="n">${nScheduled}</span></button>
         </div>`}
         <div class="pickers">
           ${coverage ? null : html`<select aria-label="Persona" value=${f.persona} onChange=${(e) => set({ persona: e.currentTarget.value, story: '' })}>
@@ -720,7 +734,8 @@ function RunsBoard({ runs, project }) {
           </div>
         </div>
       </div>
-      ${coverage ? html`<${Coverage} project=${project} runs=${runs}
+      ${scheduled && !coverage ? html`<${Scheduled} queue=${queue} status=${status} onChange=${onQueueChange} />`
+        : coverage ? html`<${Coverage} project=${project} runs=${runs}
             onPick=${(persona, story) => set({ ...NO_FILTER, persona, story, view: 'cards' })} />`
         : !shown.length ? html`<div class="empty"><b>No runs match.</b>${filtered ? html`<button type="button" class="link" onClick=${() => set(NO_FILTER)}>Clear the filters</button>` : null}</div>`
         : view === 'list' ? html`<${RunsTable} runs=${shown} />`
@@ -1311,7 +1326,7 @@ function Chain({ links, current, queued }) {
             <${StateTag} state=${c.state} wait=${continued.has(c.id) ? { status: 'met' } : null} /></li>`)}
         ${queued.map((q) => html`
           <li key=${q.id} class="next"><span>${q.persona} · ${q.story}</span>
-            <span class="tag idle">Up next</span></li>`)}
+            <span class="tag idle">Queued</span></li>`)}
       </ol>
     </div>`;
 }
