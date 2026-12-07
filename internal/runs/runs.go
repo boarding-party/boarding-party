@@ -229,6 +229,10 @@ type Service struct {
 	// StagingURL, when set, returns the staging URL the cloud gave the
 	// project (ConfigMap bp-project), which the setup page starts from.
 	StagingURL func(ctx context.Context) string
+	// DefaultRuntimeClass, when set, returns the runtime class the cloud
+	// found on the cluster (its gVisor sandbox), for a new project that
+	// names none; "" for none.
+	DefaultRuntimeClass func(ctx context.Context) string
 
 	startMu sync.Mutex // makes the one-active-run check and CreateRun atomic
 	usageMu sync.Mutex // makes SaveUsage's read-merge-write atomic

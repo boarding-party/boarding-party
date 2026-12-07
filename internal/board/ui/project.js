@@ -271,10 +271,13 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
     } catch (e) {
       if (e.status === 404) {
         adopt(null);
-        // A new project: start from the site the cloud or the CLI was given,
-        // unsaved, so the box isn't blank beside the Set up page's.
-        const site = await api('api/setup').then((x) => (x && x.stagingURL) || '').catch(() => '');
-        if (site) setDraft((d) => ({ ...d, sites: [{ ...d.sites[0], v: site }, ...d.sites.slice(1)] }));
+        // A new project: start from the site (and sandbox) the cloud or the
+        // CLI was given, unsaved, so the box isn't blank beside the Set up
+        // page's.
+        const given = await api('api/setup').catch(() => null) || {};
+        if (given.stagingURL) setDraft((d) => ({ ...d, sites: [{ ...d.sites[0], v: given.stagingURL }, ...d.sites.slice(1)] }));
+        // The sandbox the cloud found on the cluster, so runs land on its run pool.
+        if (given.runtimeClass) setDraft((d) => ({ ...d, runtimeClass: given.runtimeClass }));
         setState('ready');
         return;
       }

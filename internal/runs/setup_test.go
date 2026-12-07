@@ -205,3 +205,28 @@ func TestSetupGivesTheSitePassword(t *testing.T) {
 		t.Fatalf("half a site password: %v", err)
 	}
 }
+
+// A project the cloud made on a cluster with a gVisor sandbox runs there
+// unless it already names a runtime class: the cloud says so in bp-project.
+func TestSetupTakesTheClustersSandbox(t *testing.T) {
+	svc := emptySvc(t)
+	svc.DefaultRuntimeClass = func(context.Context) string { return "gvisor" }
+	if err := svc.Setup(context.Background(), setupReq(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := svc.Store.RawProject(); p.RuntimeClass != "gvisor" {
+		t.Fatalf("runtimeClass %q", p.RuntimeClass)
+	}
+	svc = emptySvc(t)
+	svc.DefaultRuntimeClass = func(context.Context) string { return "gvisor" }
+	p := project.Project{Sites: []string{"https://staging.example.com"}, RuntimeClass: "kata"}
+	if err := svc.Store.PutProject(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Setup(context.Background(), setupReq(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := svc.Store.RawProject(); p.RuntimeClass != "kata" {
+		t.Fatalf("the project's own runtime class was replaced: %q", p.RuntimeClass)
+	}
+}

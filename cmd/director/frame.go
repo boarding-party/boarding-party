@@ -44,6 +44,12 @@ func (f *frameSource) StagingURL(ctx context.Context) string {
 	return strings.TrimSpace(f.read(ctx)["stagingURL"])
 }
 
+// RuntimeClass returns the runtime class the cloud found on the cluster for
+// runs (its gVisor sandbox); "" when unset.
+func (f *frameSource) RuntimeClass(ctx context.Context) string {
+	return strings.TrimSpace(f.read(ctx)["runtimeClass"])
+}
+
 // read returns bp-project's data, reusing a read younger than ttl. A failed
 // read keeps the last good data.
 func (f *frameSource) read(ctx context.Context) map[string]string {

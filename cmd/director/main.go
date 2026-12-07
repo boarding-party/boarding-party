@@ -254,6 +254,7 @@ func run() error {
 		Rewind:    rewind.New(filepath.Join(cfg.Data, "rewind"), maxRewindBytes),
 	}
 	svc.StagingURL = projectConfig.StagingURL
+	svc.DefaultRuntimeClass = projectConfig.RuntimeClass
 	kube, err := kubernetes.NewForConfig(restCfg)
 	if err != nil {
 		return fmt.Errorf("kubernetes clientset: %w", err)

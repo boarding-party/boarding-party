@@ -20,7 +20,11 @@ func (s *server) getSetup(w http.ResponseWriter, r *http.Request) {
 	if s.svc.StagingURL != nil {
 		staging = s.svc.StagingURL(r.Context())
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"needed": needed, "stagingURL": staging})
+	runtimeClass := ""
+	if s.svc.DefaultRuntimeClass != nil {
+		runtimeClass = s.svc.DefaultRuntimeClass(r.Context())
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"needed": needed, "stagingURL": staging, "runtimeClass": runtimeClass})
 }
 
 func (s *server) postSetup(w http.ResponseWriter, r *http.Request) {

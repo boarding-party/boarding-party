@@ -73,6 +73,9 @@ func (s *Service) Setup(ctx context.Context, req SetupRequest, mailbox string) e
 		}
 	}
 	p.Sites = []string{req.Site}
+	if p.RuntimeClass == "" && s.DefaultRuntimeClass != nil {
+		p.RuntimeClass = s.DefaultRuntimeClass(ctx)
+	}
 	p.Logins = req.Logins
 	if a := req.SiteAuth; a != nil && (strings.TrimSpace(a.Username) != "" || a.Password != "") {
 		p.SiteAuth = &project.SiteAuth{Site: req.Site, Username: a.Username, Password: a.Password}
