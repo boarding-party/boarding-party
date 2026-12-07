@@ -1,9 +1,13 @@
 package runs
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"time"
 
@@ -19,6 +23,10 @@ type Judge interface {
 // triageBatch caps the issues one pass judges, so a burst of reports is
 // spread over passes.
 const triageBatch = 10
+
+// maxTriageTries is how often an issue may fail to be judged before it is
+// left to the owner as unclear.
+const maxTriageTries = 3
 
 // maxShotBytes caps the screenshot sent with an issue.
 const maxShotBytes = 4 << 20
@@ -40,8 +48,13 @@ func (s *Service) TriageNew(ctx context.Context, now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
+	type failure struct {
+		id  string
+		err error
+	}
+	var failed []failure
 	for _, is := range issues {
-		if n == triageBatch || ctx.Err() != nil {
+		if n+len(failed) == triageBatch || ctx.Err() != nil {
 			break
 		}
 		in, err := s.triageInput(is, p.Sites)
@@ -52,20 +65,60 @@ func (s *Service) TriageNew(ctx context.Context, now time.Time) (int, error) {
 		if errors.Is(err, triage.ErrNoKey) {
 			return n, nil
 		}
+		if errors.Is(err, triage.ErrIssue) {
+			// One issue that can't be judged must not hold up the rest.
+			failed = append(failed, failure{is.ID, err})
+			continue
+		}
 		if err != nil {
-			return n, fmt.Errorf("triage issue %s: %w", is.ID, err)
+			// The API is down or refusing the key: stop, and try them all
+			// again next pass, counting none.
+			return n, fmt.Errorf("triage: %w", err)
 		}
 		if err := s.Store.SetIssueTriage(is.ID, store.IssueTriage{Verdict: v.Verdict, Confidence: v.Confidence, Reason: v.Reason, At: now}); err != nil {
 			return n, err
 		}
-		if v.Verdict == triage.Code && v.Confidence == triage.High && is.Status == store.IssueOpen {
-			if err := s.SetIssueStatus(is.ID, store.IssueConfirmed, "", now); err != nil {
+		s.forgetTries(is.ID)
+		if v.Verdict == triage.Code && v.Confidence == triage.High {
+			// Only if still open: the owner may have decided meanwhile.
+			if _, err := s.Store.ConfirmOpenIssue(is.ID, now); err != nil {
 				return n, err
 			}
 		}
 		n++
 	}
-	return n, nil
+	if len(failed) == 0 {
+		return n, nil
+	}
+	var errs []error
+	for _, f := range failed {
+		errs = append(errs, fmt.Errorf("issue %s: %w", f.id, f.err))
+		if s.countTry(f.id) < maxTriageTries {
+			continue
+		}
+		if err := s.Store.SetIssueTriage(f.id, store.IssueTriage{Verdict: triage.Unclear, Confidence: "low",
+			Reason: "It could not be judged automatically, so it needs a look.", At: now}); err != nil {
+			return n, err
+		}
+		s.forgetTries(f.id)
+	}
+	return n, fmt.Errorf("triage: %w", errors.Join(errs...))
+}
+
+func (s *Service) countTry(id string) int {
+	s.triageMu.Lock()
+	defer s.triageMu.Unlock()
+	if s.triageTries == nil {
+		s.triageTries = map[string]int{}
+	}
+	s.triageTries[id]++
+	return s.triageTries[id]
+}
+
+func (s *Service) forgetTries(id string) {
+	s.triageMu.Lock()
+	defer s.triageMu.Unlock()
+	delete(s.triageTries, id)
 }
 
 // triageInput gathers what an issue is judged on: its reports, the main
@@ -102,7 +155,8 @@ func (s *Service) triageInput(is store.Issue, sites []string) (triage.Input, err
 		if f, err := s.Artifacts.Open(is.Shot.RunID, is.Shot.Name); err == nil {
 			b, _ := io.ReadAll(io.LimitReader(f, maxShotBytes+1))
 			f.Close()
-			if len(b) <= maxShotBytes {
+			// Only a real image goes to the model.
+			if _, _, err := image.DecodeConfig(bytes.NewReader(b)); len(b) <= maxShotBytes && err == nil {
 				in.Shot = b
 			}
 		}

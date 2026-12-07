@@ -37,6 +37,11 @@ const DefaultModel = "claude-opus-5-5"
 // its issues (a subscription token works for Claude Code only).
 var ErrNoKey = errors.New("triage needs an Anthropic API key")
 
+// ErrIssue marks a failure that is the issue's own (an unreadable answer,
+// or a request the API rejects as invalid), as against the API being down:
+// trying that issue again won't help, trying the others will.
+var ErrIssue = errors.New("this issue can't be judged")
+
 // Input is what an issue is judged on.
 type Input struct {
 	Issue   store.Issue
@@ -121,6 +126,13 @@ func (c Claude) Classify(ctx context.Context, in Input) (Verdict, error) {
 		},
 	})
 	if err != nil {
+		var apiErr *anthropic.Error
+		if errors.As(err, &apiErr) {
+			switch apiErr.StatusCode {
+			case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+				return Verdict{}, fmt.Errorf("%w: %w", ErrIssue, err)
+			}
+		}
 		return Verdict{}, fmt.Errorf("triage: %w", err)
 	}
 	if resp.StopReason == anthropic.StopReasonRefusal {
@@ -140,17 +152,17 @@ func (c Claude) Classify(ctx context.Context, in Input) (Verdict, error) {
 func parse(s string) (Verdict, error) {
 	var v Verdict
 	if err := json.Unmarshal([]byte(strings.TrimSpace(s)), &v); err != nil {
-		return Verdict{}, fmt.Errorf("triage: unreadable answer: %w", err)
+		return Verdict{}, fmt.Errorf("%w: unreadable answer: %w", ErrIssue, err)
 	}
 	switch v.Verdict {
 	case Code, Staging, Agent, Unclear:
 	default:
-		return Verdict{}, fmt.Errorf("triage: unknown verdict %q", v.Verdict)
+		return Verdict{}, fmt.Errorf("%w: unknown verdict %q", ErrIssue, v.Verdict)
 	}
 	switch v.Confidence {
 	case "low", "medium", High:
 	default:
-		return Verdict{}, fmt.Errorf("triage: unknown confidence %q", v.Confidence)
+		return Verdict{}, fmt.Errorf("%w: unknown confidence %q", ErrIssue, v.Confidence)
 	}
 	v.Reason = strings.TrimSpace(v.Reason)
 	if len(v.Reason) > 600 {

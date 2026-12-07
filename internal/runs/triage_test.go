@@ -3,6 +3,7 @@ package runs
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -87,4 +88,77 @@ func TestTriageWithoutAKeyStopsQuietly(t *testing.T) {
 	if n, err := svc.TriageNew(context.Background(), time.Now()); n != 0 || err != nil {
 		t.Fatalf("no judge: %d %v", n, err)
 	}
+}
+
+// The owner's decision wins: an issue changed while it was being judged
+// is not confirmed over it.
+func TestTriageKeepsTheOwnersDecision(t *testing.T) {
+	svc, _ := newSvc(t)
+	now := time.Now().UTC()
+	withIssue(t, svc, "r1", "b1", "total is wrong", now)
+	id := ""
+	if is, _ := svc.Store.Issues(); len(is) == 1 {
+		id = is[0].ID
+	}
+	svc.Triage = judgeFunc(func(context.Context, triage.Input) (triage.Verdict, error) {
+		if err := svc.Store.SetIssueStatus(id, store.IssueNotABug, "known", now); err != nil {
+			t.Fatal(err)
+		}
+		return triage.Verdict{Verdict: triage.Code, Confidence: triage.High, Reason: "sure"}, nil
+	})
+	if _, err := svc.TriageNew(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	if is, _ := svc.Store.Issue(id); is.Status != store.IssueNotABug {
+		t.Fatalf("owner's not-a-bug overwritten: %+v", is)
+	}
+}
+
+// One issue that keeps failing doesn't hold up the rest; after a few tries
+// it is left to the owner. A pass where every issue fails is an outage and
+// counts against none.
+func TestTriageSkipsAnIssueThatKeepsFailing(t *testing.T) {
+	svc, _ := newSvc(t)
+	now := time.Now().UTC()
+	withIssue(t, svc, "r1", "b1", "poison", now)
+	withIssue(t, svc, "r2", "b2", "fine", now.Add(time.Second))
+	down := true
+	svc.Triage = judgeFunc(func(_ context.Context, in triage.Input) (triage.Verdict, error) {
+		if down {
+			return triage.Verdict{}, errors.New("api down")
+		}
+		if in.Issue.Summary == "poison" {
+			return triage.Verdict{}, fmt.Errorf("%w: unreadable answer", triage.ErrIssue)
+		}
+		return triage.Verdict{Verdict: triage.Agent, Confidence: "medium", Reason: "misread"}, nil
+	})
+	for range 5 { // an outage: nothing is counted
+		svc.TriageNew(context.Background(), now.Add(time.Minute))
+	}
+	down = false
+	if n, _ := svc.TriageNew(context.Background(), now.Add(time.Minute)); n != 1 {
+		t.Fatalf("the healthy issue waited behind the failing one: judged %d", n)
+	}
+	for range maxTriageTries {
+		svc.TriageNew(context.Background(), now.Add(time.Minute))
+	}
+	var poison store.Issue
+	is, _ := svc.Store.Issues()
+	for _, i := range is {
+		if i.Summary == "poison" {
+			poison = i
+		}
+	}
+	if poison.Triage == nil || poison.Triage.Verdict != triage.Unclear || poison.Status != store.IssueOpen {
+		t.Fatalf("poison issue: %+v", poison)
+	}
+	if left, _ := svc.Store.UntriagedIssues(); len(left) != 0 {
+		t.Fatalf("still asked: %+v", left)
+	}
+}
+
+type judgeFunc func(context.Context, triage.Input) (triage.Verdict, error)
+
+func (f judgeFunc) Classify(ctx context.Context, in triage.Input) (triage.Verdict, error) {
+	return f(ctx, in)
 }

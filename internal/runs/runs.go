@@ -222,7 +222,9 @@ type Service struct {
 	// the board's Agent key card reads and sets.
 	AgentKey agentkey.Store
 	// Triage gives new issues a first opinion (package triage); nil for none.
-	Triage Judge
+	Triage      Judge
+	triageMu    sync.Mutex
+	triageTries map[string]int // failed judgements per issue
 	// Probe opens a site the way a run does, for the health report; nil
 	// leaves sites out of it.
 	Probe func(ctx context.Context, site string, creds *project.HTTPCredentials) health.SiteResult

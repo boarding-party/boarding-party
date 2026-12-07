@@ -79,8 +79,8 @@ func TestClaudeNeedsAKey(t *testing.T) {
 
 func TestParseChecksTheAnswer(t *testing.T) {
 	for _, bad := range []string{``, `{"verdict":"maybe","confidence":"high","reason":"x"}`, `{"verdict":"code","confidence":"sure","reason":"x"}`} {
-		if _, err := parse(bad); err == nil {
-			t.Errorf("accepted %q", bad)
+		if _, err := parse(bad); !errors.Is(err, ErrIssue) {
+			t.Errorf("%q: err = %v, want ErrIssue", bad, err)
 		}
 	}
 	if v, err := parse(` {"verdict":"agent","confidence":"low","reason":" misread "} `); err != nil || v.Reason != "misread" {
@@ -99,5 +99,25 @@ func TestPromptCarriesTheEvidence(t *testing.T) {
 	in.Shot = []byte("not an image")
 	if strings.Contains(Prompt(in), "attached image") && imageType(in.Shot) == "" {
 		t.Error("says an image is attached when it is none")
+	}
+}
+
+// A request the API rejects is the issue's fault; the API failing is not.
+func TestClaudeTellsIssueFailuresFromOutages(t *testing.T) {
+	for _, c := range []struct {
+		code  int
+		issue bool
+	}{{400, true}, {413, true}, {500, false}, {429, false}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(c.code)
+			io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"nope"}}`)
+		}))
+		cl := Claude{Key: func(context.Context) (string, error) { return "k", nil }, BaseURL: srv.URL}
+		_, err := cl.Classify(context.Background(), sample())
+		srv.Close()
+		if err == nil || errors.Is(err, ErrIssue) != c.issue {
+			t.Errorf("%d: err = %v, issue %v", c.code, err, c.issue)
+		}
 	}
 }

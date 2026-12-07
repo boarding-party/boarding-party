@@ -259,6 +259,19 @@ func (s *Store) SetIssueTriage(id string, t IssueTriage) error {
 	return nil
 }
 
+// ConfirmOpenIssue confirms an issue only if it is still open, in one
+// step, so a decision the owner made meanwhile stands. It reports whether
+// it changed anything.
+func (s *Store) ConfirmOpenIssue(id string, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`UPDATE issues SET status = ?, reason = '', updated = ? WHERE id = ? AND status = ?`,
+		string(IssueConfirmed), ts(now), id, string(IssueOpen))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // Issues returns every issue, latest activity first.
 func (s *Store) Issues() ([]Issue, error) {
 	return s.queryIssues(`ORDER BY i.updated DESC, i.rowid DESC`)
