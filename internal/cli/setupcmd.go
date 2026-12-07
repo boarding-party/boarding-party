@@ -91,7 +91,7 @@ func wantedTag() string {
 func resolveTag() (tag, note string) {
 	bi, ok := debug.ReadBuildInfo()
 	if !ok {
-		return tagFromBuild("", "", false)
+		return tagFromBuild(version, "", false)
 	}
 	var rev string
 	var modified bool
@@ -103,7 +103,21 @@ func resolveTag() (tag, note string) {
 			modified = s.Value == "true"
 		}
 	}
-	return tagFromBuild(bi.Main.Version, rev, modified)
+	return tagFromBuild(mainVersion(version, bi.Main.Version), rev, modified)
+}
+
+// version is the release this binary was built as, stamped by the release
+// build with -ldflags "-X .../internal/cli.version=vX.Y.Z". Go leaves the
+// module version as (devel) in such builds, so without it a released CLI
+// would not know which director image is its own.
+var version string
+
+// mainVersion is the stamped release, or else the module version Go recorded.
+func mainVersion(stamped, module string) string {
+	if stamped != "" {
+		return stamped
+	}
+	return module
 }
 
 const devBuildNote = "dev build: using image tag main, which may not match this CLI"
@@ -122,3 +136,14 @@ func tagFromBuild(version, rev string, modified bool) (tag, note string) {
 }
 
 var releaseSemver = regexp.MustCompile(`^v\d+\.\d+\.\d+$`)
+
+// cliVersion is what --version prints.
+func cliVersion() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		return bi.Main.Version
+	}
+	return "unknown"
+}

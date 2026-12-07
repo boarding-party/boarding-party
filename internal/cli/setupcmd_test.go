@@ -21,3 +21,15 @@ func TestTagFromBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestMainVersionPrefersStamped(t *testing.T) {
+	if got := mainVersion("v0.2.0", "(devel)"); got != "v0.2.0" {
+		t.Errorf("stamped release: got %q, want v0.2.0", got)
+	}
+	if got := mainVersion("", "v0.1.9"); got != "v0.1.9" {
+		t.Errorf("unstamped: got %q, want the module version v0.1.9", got)
+	}
+	if tag, _ := tagFromBuild(mainVersion("v0.2.0", "(devel)"), "abcdef1234567", false); tag != "0.2.0" {
+		t.Errorf("stamped release wants image %q, want 0.2.0", tag)
+	}
+}

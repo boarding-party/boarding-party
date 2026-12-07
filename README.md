@@ -225,6 +225,18 @@ room for a pool to scale up from zero.
 - Images: `ghcr.io/boarding-party/director` and `ghcr.io/boarding-party/worker`,
   multi-arch, built by CI on every push to `main`.
 
+## Install
+
+On macOS or Linux with Homebrew:
+
+```
+brew install boarding-party/tap/boardingparty
+```
+
+Or download the archive for your system from the
+[releases page](https://github.com/boarding-party/boarding-party/releases),
+or build it with Go: `go install github.com/boarding-party/boardingparty/cmd/boardingparty@latest`.
+
 ## Trying it
 
 You need a Kubernetes cluster or Docker. On a laptop with Docker Desktop or

@@ -1,0 +1,55 @@
+version: 2
+
+project_name: boardingparty
+
+builds:
+  - id: boardingparty
+    main: ./cmd/boardingparty
+    binary: boardingparty
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w -X github.com/boarding-party/boardingparty/internal/cli.version={{ .Tag }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  use: github
+  sort: asc
+
+release:
+  github:
+    owner: boarding-party
+    name: boarding-party
+
+homebrew_casks:
+  - name: boardingparty
+    binaries: [boardingparty]
+    directory: Casks
+    homepage: https://boardingparty.io
+    description: AI users that test your staging site in real browsers
+    commit_author:
+      name: Tiny Systems
+      email: dev@tinysystems.io
+    commit_msg_template: "boardingparty {{ .Tag }}"
+    repository:
+      owner: boarding-party
+      name: homebrew-tap
+      branch: main
+      git:
+        url: git@github.com:boarding-party/homebrew-tap.git
+        private_key: "{{ .Env.TAP_DEPLOY_KEY }}"
+    # The binary is not signed or notarised yet, so clear the quarantine
+    # flag macOS puts on downloads; otherwise Gatekeeper refuses to run it.
+    hooks:
+      pre:
+        install_steps: |
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/boardingparty"]
