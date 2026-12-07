@@ -8,7 +8,7 @@ import { useState } from './vendor/hooks.module.js';
 import { html, api, fmtWhen, parseTime, artifactURL, runHref, issueHref, usePoll, useParams, setParams, SEVERITY_TAG, SHOT_TOKEN } from './lib.js';
 import { Shot } from './shot.js';
 import { journeyHref } from './journeys.js';
-import { attention, seenAgain, marking, earliestOf, severityOf } from './issue-rules.js';
+import { attention, seenAgain, marking, earliestOf, severityOf, triageTag } from './issue-rules.js';
 
 const POLL_MS = 15000;
 const CHECK_POLL_MS = 5000; // while a fix check is under way
@@ -191,7 +191,7 @@ function IssueGroup({ title, list, status }) {
             <span class=${'sevbar sev-' + (severityOf(i.severity) || 'none')} aria-hidden="true"></span>
             <${Thumb} shot=${i.shot} />
             <span class="ibody">
-              <span class="itags"><${SeverityTag} severity=${i.severity} />${status ? html`<${StatusTag} status=${i.status} />` : null}${att ? html`<span class=${'tag ' + att.tag}>${att.label}</span>` : null}</span>
+              <span class="itags"><${SeverityTag} severity=${i.severity} />${status ? html`<${StatusTag} status=${i.status} />` : null}${att ? html`<span class=${'tag ' + att.tag}>${att.label}</span>` : null}${triageTag(i) ? html`<span class=${'tag ' + triageTag(i).tag} title=${(i.triage && i.triage.reason) || ''}>${triageTag(i).label}</span>` : null}</span>
               <span class="sum">${i.summary || 'No summary'}</span>
               ${at ? html`<span class="where">${at}</span>` : null}
               ${by ? html`<span class="where">${by}</span>` : null}
@@ -297,6 +297,7 @@ export function IssuePage({ id }) {
       ${err ? html`<div class="note bad banner">Lost contact with the director: ${err}. Retrying.</div>` : null}
       <div class="issuelayout">
       <div class="stack issueside">
+        ${issue.triage ? html`<div class="note triagenote"><b>First opinion: ${triageTag(issue).label}.</b> ${issue.triage.reason}<span class="small muted"> An AI read the report, console and screenshot; you decide.</span></div>` : null}
         ${verifying ? html`<div class="verdict run">A persona is checking the fix. This page updates when the check ends.</div>`
           : issue.checkNote ? html`<div class=${'verdict ' + checkLook(issue.checkNote)}><b>Last fix check</b>${issue.checkNote}</div>` : null}
         ${st === 'not_a_bug' && issue.reason ? html`<div class="verdict"><b>Not a bug</b>${issue.reason}</div>` : null}

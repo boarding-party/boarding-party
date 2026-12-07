@@ -71,7 +71,13 @@ CREATE TABLE IF NOT EXISTS issues (
   reopened      INTEGER NOT NULL DEFAULT 0,
   check_chain TEXT NOT NULL DEFAULT '',
   check_note    TEXT NOT NULL DEFAULT '',
-  main_bug      TEXT NOT NULL DEFAULT ''
+  main_bug      TEXT NOT NULL DEFAULT '',
+  -- A first opinion on the issue (package triage): code, staging, agent or
+  -- unclear, with how sure and why.
+  triage_verdict    TEXT NOT NULL DEFAULT '',
+  triage_confidence TEXT NOT NULL DEFAULT '',
+  triage_reason     TEXT NOT NULL DEFAULT '',
+  triaged_at        INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS issues_updated ON issues(updated);
 CREATE TABLE IF NOT EXISTS messages (

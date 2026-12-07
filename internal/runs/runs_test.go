@@ -579,6 +579,7 @@ func (k keyStatus) Status(context.Context) (agentkey.Status, error) {
 	return agentkey.Status{Set: k.set}, nil
 }
 func (keyStatus) SetAPIKey(context.Context, string) error { return nil }
+func (keyStatus) APIKey(context.Context) (string, error)  { return "", nil }
 
 func TestStartNeedsAgentKey(t *testing.T) {
 	svc, _ := newSvc(t)

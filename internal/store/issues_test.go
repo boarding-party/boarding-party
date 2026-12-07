@@ -598,3 +598,43 @@ func TestSplitKeepsOldIssueState(t *testing.T) {
 		t.Fatalf("old issue %+v", old)
 	}
 }
+
+// Triage is a first opinion on an issue: kept with it, and asked for again
+// only for open issues that have none or got a new report since.
+func TestIssueTriage(t *testing.T) {
+	s := open(t)
+	withRun(t, s, "r1", "Ada", "todos")
+	addBug(t, s, Bug{ID: "b1", RunID: "r1", Summary: "x", Created: t0})
+	id := onlyIssue(t, s).ID
+	if is := onlyIssue(t, s); is.Triage != nil {
+		t.Fatalf("triaged before triage: %+v", is.Triage)
+	}
+	if got, err := s.UntriagedIssues(); err != nil || len(got) != 1 || got[0].ID != id {
+		t.Fatalf("untriaged %+v %v", got, err)
+	}
+	tr := IssueTriage{Verdict: "staging", Confidence: "high", Reason: "the API calls a localhost address", At: t0.Add(time.Minute)}
+	if err := s.SetIssueTriage(id, tr); err != nil {
+		t.Fatal(err)
+	}
+	if is := onlyIssue(t, s); is.Triage == nil || *is.Triage != tr {
+		t.Fatalf("triage %+v", is.Triage)
+	}
+	if got, _ := s.UntriagedIssues(); len(got) != 0 {
+		t.Fatalf("triaged issue asked again: %+v", got)
+	}
+	// A new report after the triage asks again.
+	addBug(t, s, Bug{ID: "b2", RunID: "r1", Summary: "x", Created: t0.Add(time.Hour), IssueID: id})
+	if got, _ := s.UntriagedIssues(); len(got) != 1 {
+		t.Fatalf("new report not asked again: %+v", got)
+	}
+	// Only open issues.
+	if err := s.SetIssueStatus(id, IssueNotABug, "no", t0); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.UntriagedIssues(); len(got) != 0 {
+		t.Fatalf("closed issue asked: %+v", got)
+	}
+	if err := s.SetIssueTriage("nope", tr); err != ErrNotFound {
+		t.Fatalf("err = %v", err)
+	}
+}

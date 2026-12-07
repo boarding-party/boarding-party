@@ -96,6 +96,13 @@ func Check(ctx context.Context, in Inputs) Report {
 			add("Agent key", Problem, "No agent key, so runs can't start.", "Set it on the Project page, under Agent key.")
 		}
 	}
+	if in.AgentKeyKnown && in.AgentKeySet {
+		if in.AgentKeyKind == "api-key" {
+			add("Bug triage", OK, "New bugs get a first opinion: code, staging setup or persona mistake.", "")
+		} else {
+			add("Bug triage", Warn, "Bug triage needs an Anthropic API key; a Claude subscription runs the personas only.", "Set an API key on the Project page, under Agent key, to have new bugs sorted for you.")
+		}
+	}
 	switch in.MailState {
 	case "ok":
 		add("Mailbox", OK, "Connected.", "")

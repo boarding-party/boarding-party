@@ -45,6 +45,7 @@ import (
 	"github.com/boarding-party/boardingparty/internal/runs"
 	"github.com/boarding-party/boardingparty/internal/sched"
 	"github.com/boarding-party/boardingparty/internal/store"
+	"github.com/boarding-party/boardingparty/internal/triage"
 )
 
 type config struct {
@@ -142,6 +143,25 @@ func newServers(cfg config, svc *runs.Service, st *store.Store, hub *live.Hub, m
 	mux.Handle("/mcp/run/", mcpserver.Handler(svc, st, cfg.DirectorURL, mail))
 	mux.Handle("/", api.Worker(svc, cfg.MaxArtifactBytes, hub))
 	return admin, mux
+}
+
+// triageLoop gives new issues a first opinion every so often; a failure is
+// logged and the next pass tries again.
+func triageLoop(ctx context.Context, svc *runs.Service, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if n, err := svc.TriageNew(ctx, time.Now().UTC()); err != nil {
+			log.Printf("triage: %v", err)
+		} else if n > 0 {
+			log.Printf("triage: judged %d issues", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // defaultDirectorURL is the in-cluster URL workers use. It must be a .svc
@@ -295,6 +315,9 @@ func run() error {
 	go sweepLive(ctx, hub, 10*time.Second)
 	mail := &inbox.Service{Store: st, Secrets: inbox.NewSecretStore(kc, cfg.Namespace)}
 	svc.AgentKey = agentkey.NewSecretStore(kc, cfg.Namespace)
+	// New issues get a first opinion with the project's own API key.
+	svc.Triage = triage.Claude{Key: svc.AgentKey.APIKey}
+	go triageLoop(ctx, svc, 2*time.Minute)
 	go mail.Run(ctx)
 	admin, worker := newServers(cfg, svc, st, hub, mail)
 	return serve(ctx, []*http.Server{

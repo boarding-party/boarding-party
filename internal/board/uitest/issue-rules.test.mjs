@@ -1,7 +1,7 @@
 // Tests for the bugs list's attention tag and the issue page's report marks: `node --test 'internal/board/uitest/*.test.mjs'`.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attention, marking, earliestOf, severityOf, DAY_MS } from '../ui/issue-rules.js';
+import { attention, marking, earliestOf, severityOf, DAY_MS, triageTag } from '../ui/issue-rules.js';
 
 const now = Date.parse('2026-11-18T12:00:00Z');
 const ago = (ms) => new Date(now - ms).toISOString();
@@ -59,4 +59,12 @@ test('attention: seen again only while the reopened issue is open', () => {
     const i = { status, reopened: ago(30 * DAY_MS), firstSeen: ago(60 * DAY_MS), differentAt: ago(H) };
     assert.deepEqual(attention(i, now), { label: 'Something different', tag: 'sup' }, status);
   }
+});
+
+test('triageTag: the first opinion as a tag, marked when not sure', () => {
+  assert.equal(triageTag({}), null);
+  assert.deepEqual(triageTag({ triage: { verdict: 'code', confidence: 'high' } }), { label: 'Site bug', tag: 'bad' });
+  assert.deepEqual(triageTag({ triage: { verdict: 'staging', confidence: 'high' } }), { label: 'Staging setup', tag: 'wait' });
+  assert.deepEqual(triageTag({ triage: { verdict: 'agent', confidence: 'medium' } }), { label: 'Persona mistake?', tag: 'idle' });
+  assert.deepEqual(triageTag({ triage: { verdict: 'unclear', confidence: 'low' } }), { label: 'Needs a look', tag: 'idle' });
 });

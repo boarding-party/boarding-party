@@ -58,3 +58,24 @@ func TestSetAPIKeyCreatesSecret(t *testing.T) {
 		t.Fatalf("after: %+v", st)
 	}
 }
+
+// The director's own model calls (triage) use the API key; a subscription
+// token is for Claude Code only, so it gives none.
+func TestAPIKey(t *testing.T) {
+	ctx := context.Background()
+	s := NewSecretStore(newFake(t), "ns")
+	if k, err := s.APIKey(ctx); err != nil || k != "" {
+		t.Fatalf("no secret: %q %v", k, err)
+	}
+	s = NewSecretStore(newFake(t, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: SecretName, Namespace: "ns"},
+		Data: map[string][]byte{"CLAUDE_CODE_OAUTH_TOKEN": []byte("oauth")}}), "ns")
+	if k, _ := s.APIKey(ctx); k != "" {
+		t.Fatalf("subscription gave %q", k)
+	}
+	if err := s.SetAPIKey(ctx, "sk-ant-abc"); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := s.APIKey(ctx); k != "sk-ant-abc" {
+		t.Fatalf("key %q", k)
+	}
+}

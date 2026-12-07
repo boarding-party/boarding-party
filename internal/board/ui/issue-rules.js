@@ -50,3 +50,20 @@ const SEVERITIES = new Map([['high', 'high'], ['critical', 'high'], ['medium', '
 
 // severityOf is high, medium, low or '' for anything else.
 export const severityOf = (s) => SEVERITIES.get((s || '').toLowerCase()) || '';
+
+// TRIAGE names each first-opinion verdict for a person; a guess the triage
+// is not sure of gets a question mark.
+const TRIAGE = new Map([
+  ['code', { label: 'Site bug', tag: 'bad' }],
+  ['staging', { label: 'Staging setup', tag: 'wait' }],
+  ['agent', { label: 'Persona mistake', tag: 'idle' }],
+]);
+
+// triageTag is the issue's first opinion as a tag, or null before it has one.
+export function triageTag(issue) {
+  const t = issue && issue.triage;
+  if (!t) return null;
+  const v = TRIAGE.get(t.verdict);
+  if (!v) return { label: 'Needs a look', tag: 'idle' };
+  return { label: v.label + (t.confidence === 'high' ? '' : '?'), tag: v.tag };
+}

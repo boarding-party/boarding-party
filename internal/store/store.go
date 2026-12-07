@@ -346,6 +346,10 @@ var bugsAddedColumns = []addedColumn{
 // issuesAddedColumns are the issues columns added after the table first shipped.
 var issuesAddedColumns = []addedColumn{
 	{"main_bug", "main_bug TEXT NOT NULL DEFAULT ''"},
+	{"triage_verdict", "triage_verdict TEXT NOT NULL DEFAULT ''"},
+	{"triage_confidence", "triage_confidence TEXT NOT NULL DEFAULT ''"},
+	{"triage_reason", "triage_reason TEXT NOT NULL DEFAULT ''"},
+	{"triaged_at", "triaged_at INTEGER NOT NULL DEFAULT 0"},
 }
 
 // addColumns adds any missing runs and waits columns to a database made by an

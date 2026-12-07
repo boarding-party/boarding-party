@@ -20,6 +20,8 @@ func (f *fakeKeys) Status(context.Context) (agentkey.Status, error) {
 
 func (f *fakeKeys) SetAPIKey(_ context.Context, k string) error { f.key = k; return nil }
 
+func (f *fakeKeys) APIKey(context.Context) (string, error) { return f.key, nil }
+
 func TestAgentKeyRoutes(t *testing.T) {
 	keys := &fakeKeys{}
 	srv, _, svc := setupBoth(t, 1<<20)
@@ -28,7 +30,7 @@ func TestAgentKeyRoutes(t *testing.T) {
 		`{"key":"bad key"}`: 400,
 		`{"key":""}`:        400,
 		`{"key":"sk-ant-` + strings.Repeat("a", 301) + `"}`: 400,
-		`{"key":"sk-ant-good"}`: 204,
+		`{"key":"sk-ant-good"}`:                             204,
 	} {
 		if r := do(t, "PUT", srv.URL+"/api/agent-key", body); r.StatusCode != want {
 			t.Errorf("PUT %.30s = %d, want %d", body, r.StatusCode, want)

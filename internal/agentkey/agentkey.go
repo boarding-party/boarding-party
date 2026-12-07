@@ -29,6 +29,10 @@ type Status struct {
 type Store interface {
 	Status(ctx context.Context) (Status, error)
 	SetAPIKey(ctx context.Context, key string) error
+	// APIKey returns the Anthropic API key, "" when there is none (a
+	// subscription token works for Claude Code only). For the director's
+	// own model calls; never shown or sent anywhere else.
+	APIKey(ctx context.Context) (string, error)
 }
 
 type secretStore struct {
@@ -41,7 +45,9 @@ func NewSecretStore(c client.Client, namespace string) Store {
 	return &secretStore{c: c, ns: namespace}
 }
 
-func (s *secretStore) key() client.ObjectKey { return client.ObjectKey{Namespace: s.ns, Name: SecretName} }
+func (s *secretStore) key() client.ObjectKey {
+	return client.ObjectKey{Namespace: s.ns, Name: SecretName}
+}
 
 func (s *secretStore) Status(ctx context.Context) (Status, error) {
 	var sec corev1.Secret
@@ -58,6 +64,17 @@ func (s *secretStore) Status(ctx context.Context) (Status, error) {
 		return Status{Set: true, Kind: "subscription"}, nil
 	}
 	return Status{}, nil
+}
+
+func (s *secretStore) APIKey(ctx context.Context) (string, error) {
+	var sec corev1.Secret
+	if err := s.c.Get(ctx, s.key(), &sec); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	return string(sec.Data[apiKeyKey]), nil
 }
 
 // SetAPIKey writes ANTHROPIC_API_KEY, creating the Secret if needed and

@@ -51,6 +51,19 @@ type Issue struct {
 	// Shot is the screenshot that shows the issue: the main report's, else
 	// the newest report's that has one.
 	Shot *IssueShot `json:"shot,omitempty"`
+	// Triage is a first opinion on the issue (package triage); nil until
+	// it has one.
+	Triage *IssueTriage `json:"triage,omitempty"`
+}
+
+// IssueTriage is a first opinion on what an issue is: Verdict code (the
+// site is wrong), staging (the staging setup is), agent (the persona
+// misread the page) or unclear; Confidence low, medium or high.
+type IssueTriage struct {
+	Verdict    string    `json:"verdict"`
+	Confidence string    `json:"confidence"`
+	Reason     string    `json:"reason"`
+	At         time.Time `json:"at"`
 }
 
 // IssueShot names a screenshot among a run's artifacts.
@@ -150,7 +163,8 @@ const issueSelect = `SELECT i.id, i.summary, i.status, i.reason, i.created, i.up
 	(SELECT COALESCE(MAX(b.created), 0) FROM bugs b WHERE b.issue_id = i.id AND b.match_kind = 'different'),
 	(SELECT COALESCE(GROUP_CONCAT(st, char(31)), '') FROM (SELECT DISTINCT r.story AS st FROM bugs b JOIN runs r ON r.id = b.run_id
 		WHERE b.issue_id = i.id AND r.story != '' ORDER BY st)),
-	COALESCE(m.page, ''), COALESCE(m.step, ''), COALESCE(m.run_id, ''), COALESCE(m.evidence, '')
+	COALESCE(m.page, ''), COALESCE(m.step, ''), COALESCE(m.run_id, ''), COALESCE(m.evidence, ''),
+	i.triage_verdict, i.triage_confidence, i.triage_reason, i.triaged_at
 	FROM issues i LEFT JOIN bugs m ON m.id = i.main_bug AND m.issue_id = i.id `
 
 func (s *Store) queryIssues(tail string, args ...any) ([]Issue, error) {
@@ -163,11 +177,16 @@ func (s *Store) queryIssues(tail string, args ...any) ([]Issue, error) {
 	for rows.Next() {
 		var i Issue
 		var status, personas, stories, mainRun, mainEvidence string
-		var created, updated, reopened, last, first, different int64
+		var created, updated, reopened, last, first, different, triagedAt int64
+		var tr IssueTriage
 		if err := rows.Scan(&i.ID, &i.Summary, &status, &i.Reason, &created, &updated, &reopened, &i.CheckChain, &i.CheckNote,
 			&i.Reports, &last, &personas, &i.Main, &i.Severity, &first, &different, &stories,
-			&i.Page, &i.Step, &mainRun, &mainEvidence); err != nil {
+			&i.Page, &i.Step, &mainRun, &mainEvidence, &tr.Verdict, &tr.Confidence, &tr.Reason, &triagedAt); err != nil {
 			return nil, err
+		}
+		if triagedAt != 0 {
+			tr.At = fromTS(triagedAt)
+			i.Triage = &tr
 		}
 		i.Status = IssueStatus(status)
 		i.Created, i.Updated, i.Reopened, i.LastSeen = fromTS(created), fromTS(updated), fromTS(reopened), fromTS(last)
@@ -217,6 +236,27 @@ func (s *Store) newestShot(issueID string) (*IssueShot, error) {
 		}
 	}
 	return nil, rows.Err()
+}
+
+// UntriagedIssues returns the open issues with no triage, or a report newer
+// than their triage, oldest first.
+func (s *Store) UntriagedIssues() ([]Issue, error) {
+	return s.queryIssues(`WHERE i.status = ? AND (i.triaged_at = 0 OR
+		(SELECT COALESCE(MAX(b.created), 0) FROM bugs b WHERE b.issue_id = i.id) > i.triaged_at)
+		ORDER BY i.created, i.rowid`, string(IssueOpen))
+}
+
+// SetIssueTriage records a first opinion on an issue.
+func (s *Store) SetIssueTriage(id string, t IssueTriage) error {
+	res, err := s.db.Exec(`UPDATE issues SET triage_verdict = ?, triage_confidence = ?, triage_reason = ?, triaged_at = ? WHERE id = ?`,
+		t.Verdict, t.Confidence, t.Reason, ts(t.At), id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // Issues returns every issue, latest activity first.
