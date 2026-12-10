@@ -218,8 +218,9 @@ func (s *Service) FinishReplayWaiting(token string, res ReplayResult, w store.Wa
 	}
 	if v, err := FixCheckVerdict(r, res, now); err != nil {
 		return err
-	} else if v != nil && v.Next == nil && v.Reached {
-		// A fix check that got past its step has its answer: no need to wait.
+	} else if v != nil && v.Next != nil && pastStep(res, verifyStep(r)) {
+		// A fix check that got past its step needs no wait: the AI run
+		// that looks at the problem takes over now.
 		won, err := s.Store.FinishRunChecked(r.ID, store.RunDone, fmt.Sprintf("Passed step %d, then reached a wait", res.Step), now, v)
 		if err != nil {
 			return err
@@ -271,4 +272,13 @@ func (s *Service) ReplayCode(token string) (string, error) {
 		return "", err
 	}
 	return rev.Code, nil
+}
+
+// verifyStep is the journey step a fix-check replay checks, or 0.
+func verifyStep(r store.Run) int {
+	var c store.RunContext
+	if json.Unmarshal(r.Context, &c) != nil || c.Verify == nil {
+		return 0
+	}
+	return c.Verify.JourneyStep
 }

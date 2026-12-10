@@ -147,7 +147,15 @@ type ContextVerify struct {
 	// Repeat marks the replay that runs a failure at JourneyStep again with
 	// the same inputs.
 	Repeat bool `json:"repeat,omitempty"`
+	// Places are the other places the issue was reported (each a story and
+	// page, as PlaceKey makes) still to check once this one is gone, and
+	// Checked how many places earlier checks of this chain found it gone.
+	Places  []string `json:"places,omitempty"`
+	Checked int      `json:"checked,omitempty"`
 }
+
+// PlaceKey names where a report was made: its story and page.
+func PlaceKey(story, page string) string { return story + "\x1f" + page }
 
 // ContextEvent is the calendar entry a calendar-triggered run was started for.
 type ContextEvent struct {

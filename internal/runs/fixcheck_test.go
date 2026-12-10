@@ -54,6 +54,22 @@ func ctxOf(t *testing.T, raw []byte) store.RunContext {
 	return c
 }
 
+// handedToAI checks that a passing fix-check replay left the issue
+// verifying and queued an AI run whose note says what the replay saw.
+func handedToAI(t *testing.T, svc *Service, id, note string) {
+	t.Helper()
+	if is := issueNow(t, svc, id); is.Status != store.IssueVerifying {
+		t.Fatalf("issue %+v", is)
+	}
+	q, _ := svc.Store.Queue()
+	if len(q) != 1 || q[0].Kind == store.RunReplay {
+		t.Fatalf("queue %+v", q)
+	}
+	if c := ctxOf(t, q[0].Context); !strings.Contains(c.Verify.ReplayNote, note) || c.Verify.JourneyStep != 0 {
+		t.Fatalf("context %+v", c.Verify)
+	}
+}
+
 func issueNow(t *testing.T, svc *Service, id string) store.Issue {
 	t.Helper()
 	is, err := svc.Store.Issue(id)
@@ -186,10 +202,7 @@ func TestReplayFixCheckRepeatGetsPast(t *testing.T) {
 	if err := svc.FinishReplay(r2.Token, ReplayResult{Status: "passed", Seed: r2.Seed}, at); err != nil {
 		t.Fatal(err)
 	}
-	if is := issueNow(t, svc, id); is.Status != store.IssueClosed ||
-		is.CheckNote != "Gone: The replay got past step 3 when run again with the same inputs, after failing there once." {
-		t.Fatalf("issue %+v", is)
-	}
+	handedToAI(t, svc, id, "got past step 3, where the problem showed when run again with the same inputs")
 }
 
 func TestFixCheckDecisionOnlyWhenSettled(t *testing.T) {
@@ -228,10 +241,8 @@ func TestReplayFixCheckGone(t *testing.T) {
 			if err := svc.FinishReplay(r.Token, res, at); err != nil {
 				t.Fatal(err)
 			}
-			if is := issueNow(t, svc, id); is.Status != store.IssueClosed || is.CheckNote != "Gone: The replay got past step 3." {
-				t.Fatalf("issue %+v", is)
-			}
-			fixCheckRow(t, svc, j, r.ID, "Issue "+id+": Gone")
+			handedToAI(t, svc, id, "got past step 3")
+			fixCheckRow(t, svc, j, r.ID, "Issue "+id+": handed to an AI run")
 		})
 	}
 }
@@ -427,7 +438,7 @@ func TestCheckBy(t *testing.T) {
 	}
 }
 
-func TestFixCheckReplayPastStepThenWaitIsGone(t *testing.T) {
+func TestFixCheckReplayPastStepThenWaitHandsOver(t *testing.T) {
 	svc, _ := newSvc(t)
 	id, j, _ := linked(t, svc)
 	r := fixCheck(t, svc, id)
@@ -436,14 +447,12 @@ func TestFixCheckReplayPastStepThenWaitIsGone(t *testing.T) {
 	if err := svc.FinishReplayWaiting(r.Token, res, w, "Waiting", at); err != nil {
 		t.Fatal(err)
 	}
-	if is := issueNow(t, svc, id); is.Status != store.IssueClosed || is.CheckNote != "Gone: The replay got past step 3." {
-		t.Fatalf("issue %+v", is)
-	}
+	handedToAI(t, svc, id, "got past step 3")
 	if got, _ := svc.Store.RunByID(r.ID); got.State != store.RunDone {
 		t.Fatalf("run %+v", got)
 	}
 	if ow, err := svc.Store.WaitFor(r.ID); err == nil && ow.Status == store.WaitOpen {
 		t.Fatalf("parked anyway: %+v", ow)
 	}
-	fixCheckRow(t, svc, j, r.ID, "Issue "+id+": Gone")
+	fixCheckRow(t, svc, j, r.ID, "Issue "+id+": handed to an AI run")
 }

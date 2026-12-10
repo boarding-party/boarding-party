@@ -79,15 +79,61 @@ func (s *Service) CheckBy(id string) (string, error) {
 	return CheckByRun, nil
 }
 
-// checkFor is the run that checks issue is's fix: a replay of the journey
-// step of the newest report linked to one that can still be replayed, or
-// else a run of the persona and story of the latest report whose persona and
-// story still exist, to look for the problem again. False when there is none.
+// checkFor is the run that checks issue is's fix. Reports made in different
+// places (story and page) may be different symptoms, so each place is
+// checked in turn, newest first; checkFor starts with the first place that
+// can be checked and carries the rest in the check's context.
 func (s *Service) checkFor(is store.Issue, now time.Time) (store.Queued, bool, error) {
 	reports, err := s.Store.IssueReports(is.ID)
 	if err != nil {
 		return store.Queued{}, false, err
 	}
+	var keys []string
+	seen := map[string]bool{}
+	for _, rp := range reports { // newest first
+		if k := store.PlaceKey(rp.Story, rp.Page); !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	return s.checkPlaces(is, reports, keys, 0, now)
+}
+
+// checkPlaces is the check of the first place in keys that can be checked,
+// carrying the places after it; false when none can.
+func (s *Service) checkPlaces(is store.Issue, reports []store.Report, keys []string, checked int, now time.Time) (store.Queued, bool, error) {
+	for i, k := range keys {
+		var here []store.Report
+		for _, rp := range reports {
+			if store.PlaceKey(rp.Story, rp.Page) == k {
+				here = append(here, rp)
+			}
+		}
+		q, ok, err := s.checkReports(is, here, now)
+		if err != nil {
+			return store.Queued{}, false, err
+		}
+		if !ok {
+			continue
+		}
+		var c store.RunContext
+		if err := json.Unmarshal(q.Context, &c); err != nil {
+			return store.Queued{}, false, err
+		}
+		c.Verify.Places, c.Verify.Checked = keys[i+1:], checked
+		if q.Context, err = json.Marshal(c); err != nil {
+			return store.Queued{}, false, err
+		}
+		return q, true, nil
+	}
+	return store.Queued{}, false, nil
+}
+
+// checkReports is the run that checks the problem reports show: a replay of
+// the journey step of the newest report linked to one that can still be
+// replayed, or else a run of the persona and story of the latest report
+// whose persona and story still exist. False when there is none.
+func (s *Service) checkReports(is store.Issue, reports []store.Report, now time.Time) (store.Queued, bool, error) {
 	for _, rp := range reports { // newest first
 		if rp.JourneyID == "" || rp.JourneyStep < 1 {
 			continue
@@ -123,6 +169,46 @@ func (s *Service) checkFor(is store.Issue, now time.Time) (store.Queued, bool, e
 			Reason: "Checks the fix: " + store.Clip(is.Summary, maxCheckReason), Created: now}, true, nil
 	}
 	return store.Queued{}, false, nil
+}
+
+// nextPlace runs after an AI fix check of run r found the problem gone: it
+// hands the check over to the next place the issue was reported, or, at the
+// last place, says how many places were checked. When the places left can't
+// be checked, the issue is marked fixed but not checked.
+func (s *Service) nextPlace(r store.Run, v *store.Verdict, now time.Time) error {
+	var c store.RunContext
+	if json.Unmarshal(r.Context, &c) != nil || c.Verify == nil {
+		return nil
+	}
+	cv := c.Verify
+	done := cv.Checked + 1
+	if len(cv.Places) == 0 {
+		if done > 1 {
+			v.Note = fmt.Sprintf("Checked in all %d places it was reported. %s", done, v.Note)
+		}
+		return nil
+	}
+	is, err := s.Store.Issue(cv.IssueID)
+	if err != nil {
+		return err
+	}
+	reports, err := s.Store.IssueReports(is.ID)
+	if err != nil {
+		return err
+	}
+	q, ok, err := s.checkPlaces(is, reports, cv.Places, done, now)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		v.Reached = false
+		v.Note = fmt.Sprintf("gone in %d place(s) (%s), but %d other place(s) it was reported can't be checked: their persona or story is gone.",
+			done, v.Note, len(cv.Places))
+		return nil
+	}
+	q.Follows = r.ID
+	v.Next = &q
+	return nil
 }
 
 // replayCheck is the queued replay that checks issue's fix at report rp's
@@ -180,20 +266,30 @@ func replayVerdict(v store.ContextVerify, res ReplayResult, resumed bool) (store
 		}
 		return store.Verdict{Reached: true, StillThere: true, ByReplay: true,
 			Note: fmt.Sprintf("The replay failed at step %d (%s)%s: %s", n, store.Clip(res.StepName, 200), twice, store.Clip(res.Error, 300))}, nextNone
-	case res.Status == "passed" || ((res.Status == "failed" || res.Status == "waiting") && res.Step > n):
-		note := fmt.Sprintf("The replay got past step %d.", n)
-		if v.Repeat {
-			note = fmt.Sprintf("The replay got past step %d when run again with the same inputs, after failing there once.", n)
-		}
-		return store.Verdict{Reached: true, ByReplay: true, Note: note}, nextNone
+	case pastStep(res, n):
+		// Getting past the step only shows its actions still work, not
+		// that the problem is gone: an AI run looks at the problem itself.
+		return store.Verdict{ByReplay: true}, nextAI
 	}
 	return store.Verdict{ByReplay: true}, nextAI
+}
+
+// pastStep reports whether a replay got past step n.
+func pastStep(res ReplayResult, n int) bool {
+	return res.Status == "passed" || ((res.Status == "failed" || res.Status == "waiting") && res.Step > n)
 }
 
 // replayNote says what a fix-check replay of revision rev saw before it
 // handed the check over.
 func replayNote(rev int, v store.ContextVerify, res ReplayResult) string {
 	switch {
+	case pastStep(res, v.JourneyStep):
+		again := ""
+		if v.Repeat {
+			again = " when run again with the same inputs, after failing there once"
+		}
+		return fmt.Sprintf("A replay of revision %d got past step %d, where the problem showed%s. That only shows the step's actions still work: look for the problem itself.",
+			rev, v.JourneyStep, again)
 	case res.Status == "failed" && res.Step > 0:
 		return fmt.Sprintf("A replay of revision %d stopped at step %d (%s) before step %d: %s",
 			rev, res.Step, store.Clip(res.StepName, 200), v.JourneyStep, store.Clip(res.Error, 300))
@@ -317,6 +413,11 @@ func (s *Service) FinishChecked(ctx context.Context, token string, state store.R
 	r, err := s.Active(token)
 	if err != nil {
 		return err
+	}
+	if state == store.RunDone && v != nil && v.Next == nil && v.Reached && !v.StillThere {
+		if err := s.nextPlace(r, v, time.Now().UTC()); err != nil {
+			return err
+		}
 	}
 	return s.finish(ctx, r, state, outcome, v)
 }

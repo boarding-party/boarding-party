@@ -469,6 +469,9 @@ func newServer(svc *runs.Service, st *store.Store, directorURL, token string, ma
 			if strings.TrimSpace(in.Difference) != "" && in.SameAs == "" {
 				return toolErr("difference goes only with same_as: it says how this report differs from that known issue")
 			}
+			if h := fenceBlockedIn(ctx, svc, r, in.Summary+" "+in.Difference); h != "" {
+				return toolErr(fenceRefusal(h))
+			}
 			raw := make([]byte, 8)
 			if _, err := rand.Read(raw); err != nil {
 				return nil, nil, err

@@ -107,6 +107,10 @@ var (
 
 // Gate is the single check every run start passes: nil, ErrPaused, or a
 // wrapped ErrOverBudget. Paused is checked first: it is cheaper and clearer.
+// A run's cost is known only as it goes, so the budget also counts what runs
+// under way will likely still spend (up to a typical run's cost) and holds
+// back a run that would likely take the day over it. The first run of the
+// day always starts.
 func (s *Service) Gate(now time.Time) error {
 	if err := s.pauseGate(); err != nil {
 		return err
@@ -116,14 +120,88 @@ func (s *Service) Gate(now time.Time) error {
 		return fmt.Errorf("load project: %w", err)
 	}
 	loc, budget := p.Location(), p.Budget()
-	spent, err := s.SpentSince(DayStart(now, loc))
+	day := DayStart(now, loc)
+	spent, err := s.SpentSince(day)
 	if err != nil {
 		return err
 	}
 	if spent >= budget {
 		return fmt.Errorf("%w: $%.2f of $%.2f; runs start again at midnight (%s) or when you raise the budget", ErrOverBudget, spent, budget, loc)
 	}
+	typical, err := s.typicalRunCost(now)
+	if err != nil {
+		return err
+	}
+	reserve, err := s.stillToSpend(day, typical)
+	if err != nil {
+		return err
+	}
+	if expected := spent + reserve; expected > 0 && expected+typical > budget {
+		return fmt.Errorf("%w: $%.2f spent and about $%.2f more from runs under way, of $%.2f, and a run costs about $%.2f; runs start again at midnight (%s) or when you raise the budget",
+			ErrOverBudget, spent, reserve, budget, typical, loc)
+	}
 	return nil
+}
+
+// defaultRunCost is a run's expected cost before any run has finished.
+const defaultRunCost = 1.0
+
+// typicalRunCost is the average cost of the AI runs that finished in the
+// week before now, or defaultRunCost when none did.
+func (s *Service) typicalRunCost(now time.Time) (float64, error) {
+	rs, err := s.Store.RunsSince(now.Add(-7 * 24 * time.Hour))
+	if err != nil {
+		return 0, err
+	}
+	var total float64
+	n := 0
+	for _, r := range rs {
+		if r.Kind == store.RunReplay || r.Finished.IsZero() {
+			continue
+		}
+		u, err := s.Usage(r.ID)
+		if err != nil {
+			return 0, err
+		}
+		if u == nil {
+			continue
+		}
+		if c := Cost(*u); c > 0 {
+			total += c
+			n++
+		}
+	}
+	if n == 0 {
+		return defaultRunCost, nil
+	}
+	return total / float64(n), nil
+}
+
+// stillToSpend is what the AI runs under way since day likely still spend:
+// for each, what is left of a typical run's cost.
+func (s *Service) stillToSpend(day time.Time, typical float64) (float64, error) {
+	rs, err := s.Store.RunsSince(day)
+	if err != nil {
+		return 0, err
+	}
+	var left float64
+	for _, r := range rs {
+		if r.Kind == store.RunReplay || !r.Finished.IsZero() || r.State == store.RunWaiting {
+			continue
+		}
+		var c float64
+		u, err := s.Usage(r.ID)
+		if err != nil {
+			return 0, err
+		}
+		if u != nil {
+			c = Cost(*u)
+		}
+		if c < typical {
+			left += typical - c
+		}
+	}
+	return left, nil
 }
 
 // pauseGate is ErrPaused while the cast is paused. Replays pass only this
