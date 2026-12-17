@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -423,6 +424,10 @@ func EnsureDirector(ctx context.Context, d Deps, o Options, out io.Writer) (stri
 		}
 		keyMissing = true
 	}
+	if upgrade && o.NoDowngrade && olderRelease(o.Tag, ImageTag(dep)) {
+		return "", fmt.Errorf("the director in %s is %s, newer than this boardingparty CLI (%s); update this CLI and run again",
+			o.Ns, ImageTag(dep), o.Tag)
+	}
 	if upgrade && o.NoDowngrade && !o.Built.IsZero() {
 		if theirs, err := time.Parse(time.RFC3339, dep.Annotations[cliBuiltAnnotation]); err == nil && theirs.After(o.Built) {
 			return "", fmt.Errorf("the director in %s (%s) was deployed by a newer boardingparty CLI (built %s) than this one (built %s); update this CLI and run again",
@@ -477,6 +482,39 @@ func EnsureDirector(ctx context.Context, d Deps, o Options, out io.Writer) (stri
 
 // ImageTag returns the tag of the director container image, or "" when the
 // image has none (untagged or digest-only).
+// olderRelease reports whether release a comes before release b. Both must
+// be x.y.z numbers (a leading v is fine); anything else, such as a commit
+// tag, is never older.
+func olderRelease(a, b string) bool {
+	pa, oka := releaseParts(a)
+	pb, okb := releaseParts(b)
+	if !oka || !okb {
+		return false
+	}
+	for i := range pa {
+		if pa[i] != pb[i] {
+			return pa[i] < pb[i]
+		}
+	}
+	return false
+}
+
+func releaseParts(tag string) ([3]int, bool) {
+	var p [3]int
+	parts := strings.Split(strings.TrimPrefix(tag, "v"), ".")
+	if len(parts) != 3 {
+		return p, false
+	}
+	for i, s := range parts {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			return p, false
+		}
+		p[i] = n
+	}
+	return p, true
+}
+
 func ImageTag(dep *appsv1.Deployment) string {
 	for _, c := range dep.Spec.Template.Spec.Containers {
 		if c.Name == "director" {

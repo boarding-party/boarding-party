@@ -696,3 +696,32 @@ func TestManifestNeverWritesProjectConfigMap(t *testing.T) {
 		}
 	}
 }
+
+// The cloud deploys directors without a CLI build time, so the release
+// numbers decide: an older CLI must not take a newer director back.
+func TestEnsureDirectorRefusesOlderReleaseOverNewer(t *testing.T) {
+	waitPoll = time.Millisecond
+	var applied []string
+	built := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	_, err := EnsureDirector(context.Background(), ensureDeps(&applied, true, directorAt("0.1.16")),
+		Options{Ns: testNS, Tag: "0.1.15", Built: built, NoDowngrade: true, Timeout: time.Second}, &strings.Builder{})
+	if err == nil || !strings.Contains(err.Error(), "newer") || len(applied) != 0 {
+		t.Fatalf("0.1.15 replaced 0.1.16: err=%v applied=%v", err, applied)
+	}
+	if _, err := EnsureDirector(context.Background(), ensureDeps(&applied, true, directorAt("0.1.9")),
+		Options{Ns: testNS, Tag: "0.1.15", Built: built, NoDowngrade: true, Timeout: time.Second}, &strings.Builder{}); err != nil {
+		t.Fatalf("upgrade 0.1.9 to 0.1.15: %v", err)
+	}
+}
+
+func TestOlderRelease(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"0.1.15", "0.1.16", true}, {"0.1.9", "0.1.10", true}, {"0.1.16", "0.1.16", false}, {"0.2.0", "0.1.16", false},
+		{"sha-aaaaaaa", "0.1.16", false}, {"0.1.15", "main", false}, {"v0.1.15", "0.1.16", true}} {
+		if got := olderRelease(c.a, c.b); got != c.want {
+			t.Errorf("olderRelease(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+}
