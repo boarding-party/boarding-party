@@ -269,3 +269,42 @@ func TestReconcileFailsAPodReplacedTooOften(t *testing.T) {
 		t.Fatalf("got %s %q, want failed after the third replacement", r.State, r.Outcome)
 	}
 }
+
+func narrate(t *testing.T, svc *Service, id string, n ...NarrationEntry) {
+	t.Helper()
+	if err := svc.SaveNarration("tok-"+id, n, t0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReconcileFailsARunTheModelProviderRefused(t *testing.T) {
+	svc, fl := newSvc(t)
+	fl.phases = map[string]phaseInfo{"s1": {"Running", ""}}
+	seed(t, svc, "r1", store.RunRunning, "s1", 3*time.Minute)
+	narrate(t, svc, "r1", NarrationEntry{At: t0.Add(-time.Minute), Kind: "thought", Text: "Credit balance is too low", Error: true})
+	if err := svc.Reconcile(context.Background(), t0, 20*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	r := get(t, svc, "r1")
+	if r.State != store.RunFailed || !strings.Contains(r.Outcome, "Credit balance is too low") || !strings.Contains(r.Outcome, "Agent key") {
+		t.Errorf("got %s %q", r.State, r.Outcome)
+	}
+	if len(fl.stopped) != 1 || fl.stopped[0] != "s1" {
+		t.Errorf("stopped = %v", fl.stopped)
+	}
+}
+
+func TestReconcileLeavesARunThatWentOnAfterAnError(t *testing.T) {
+	svc, fl := newSvc(t)
+	fl.phases = map[string]phaseInfo{"s1": {"Running", ""}}
+	seed(t, svc, "r1", store.RunRunning, "s1", 3*time.Minute)
+	narrate(t, svc, "r1",
+		NarrationEntry{At: t0.Add(-2 * time.Minute), Kind: "thought", Text: "API Error: 529 Overloaded", Error: true},
+		NarrationEntry{At: t0.Add(-time.Minute), Kind: "action", Text: "browser_click: Pay"})
+	if err := svc.Reconcile(context.Background(), t0, 20*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if r := get(t, svc, "r1"); r.State != store.RunRunning {
+		t.Errorf("got %s %q", r.State, r.Outcome)
+	}
+}

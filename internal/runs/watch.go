@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/boarding-party/boardingparty/internal/store"
@@ -142,6 +143,14 @@ func (s *Service) verdict(ctx context.Context, r store.Run, now time.Time, timeo
 		}
 		if len(r.Restarts) > MaxRestarts {
 			return fmt.Sprintf("its pod was replaced %d times (node taken back or pod evicted)", len(r.Restarts)), nil
+		}
+	}
+	if r.Kind != store.RunReplay {
+		msg, err := s.refused(r.ID, now)
+		if err != nil {
+			log.Printf("run %s: read narration: %v", r.ID, err)
+		} else if msg != "" {
+			return "The AI provider stopped the run: " + strings.TrimRight(msg, ". ") + ". Check the Agent key on the Project page, then run it again.", nil
 		}
 	}
 	if r.Kind == store.RunReplay && timeout > ReplayTimeout {

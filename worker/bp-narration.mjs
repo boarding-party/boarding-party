@@ -28,7 +28,11 @@ export function narrationOf(line, secrets) {
       [kind, text, max] = ['action', actionText(b.name, b.input), MAX_ACTION];
     }
     if (!kind || secrets.some((s) => s && text.includes(s))) continue;
-    out.push({ at: m.timestamp, kind, text: cleanText(text).slice(0, max) });
+    const e = { at: m.timestamp, kind, text: cleanText(text).slice(0, max) };
+    // Claude Code writes a model call that failed or was refused (no credit,
+    // a bad key, the provider down) as an assistant line of its own, marked.
+    if (m.isApiErrorMessage === true && kind === 'thought') e.error = true;
+    out.push(e);
   }
   return out;
 }

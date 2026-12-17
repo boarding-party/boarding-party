@@ -65,4 +65,9 @@ const fit = capEntries(wide);
 assert.ok(Buffer.byteLength(JSON.stringify(fit)) < 2 << 20, 'over the director body limit: ' + Buffer.byteLength(JSON.stringify(fit)));
 assert.ok(fit.length > 1000 && fit[fit.length - 1].text.startsWith('1999'), 'kept the wrong end');
 
+// Claude Code writes a refused or failed model call as a made-up assistant
+// line. It is marked, so the director can fail the run instead of waiting.
+assert.deepEqual(narrationOf(line([{ type: 'text', text: 'Credit balance is too low' }], { isApiErrorMessage: true, error: 'billing_error' }), []),
+  [{ at, kind: 'thought', text: 'Credit balance is too low', error: true }]);
+
 console.log('narration smoke ok');

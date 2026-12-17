@@ -28,6 +28,28 @@ type NarrationEntry struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind"`
 	Text string    `json:"text"`
+	// Error marks a thought that is not the agent's: Claude Code's own line
+	// for a model call that failed or was refused.
+	Error bool `json:"error,omitempty"`
+}
+
+// refusedGrace is how long a failed model call may stay the last thing in
+// the narration before the run counts as stopped by it.
+const refusedGrace = 45 * time.Second
+
+// refused returns the model provider's message when the run's agent stopped
+// on a failed model call: nothing can start it again, so waiting out the
+// run's time limit would only hide the reason.
+func (s *Service) refused(runID string, now time.Time) (string, error) {
+	n, err := s.Narration(runID)
+	if err != nil || len(n) == 0 {
+		return "", err
+	}
+	last := n[len(n)-1]
+	if !last.Error || now.Sub(last.At) < refusedGrace {
+		return "", nil
+	}
+	return last.Text, nil
 }
 
 // ErrBadNarration means a narration report is too long or malformed.
