@@ -308,3 +308,21 @@ func TestReconcileLeavesARunThatWentOnAfterAnError(t *testing.T) {
 		t.Errorf("got %s %q", r.State, r.Outcome)
 	}
 }
+
+// A headless agent exits when the provider refuses it. The run fails at
+// once, with the provider's message and not the bare exit code.
+func TestReconcileNamesTheRefusalWhenTheSessionEnded(t *testing.T) {
+	for _, phase := range []phaseInfo{{"Failed", "agent exited with code 1"}, {"Done", ""}} {
+		svc, fl := newSvc(t)
+		fl.phases = map[string]phaseInfo{"s1": phase}
+		seed(t, svc, "r1", store.RunRunning, "s1", time.Minute)
+		narrate(t, svc, "r1", NarrationEntry{At: t0.Add(-5 * time.Second), Kind: "thought", Text: "Credit balance is too low", Error: true})
+		if err := svc.Reconcile(context.Background(), t0, 20*time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		r := get(t, svc, "r1")
+		if r.State != store.RunFailed || !strings.Contains(r.Outcome, "Credit balance is too low") || !strings.Contains(r.Outcome, "Agent key") {
+			t.Errorf("%s: got %s %q", phase.phase, r.State, r.Outcome)
+		}
+	}
+}

@@ -762,3 +762,56 @@ func TestPodNamesTheCurrentPod(t *testing.T) {
 		})
 	}
 }
+
+// A model run is one turn of claude -p: Anthropic bills that as SDK use,
+// which a plan's monthly API credit pays for. A replay runs no model.
+func TestStartRunsModelSessionsHeadless(t *testing.T) {
+	tn := newTiny()
+	cases := []struct {
+		name string
+		r    store.Run
+		want bool
+	}{
+		{"persona", store.Run{ID: "aaaaaaaa01", Token: "t", Persona: "ann", Story: "checkout"}, true},
+		{"lead", store.Run{ID: "bbbbbbbb01", Token: "t", Story: project.LeadStory}, true},
+		{"replay", store.Run{ID: "cccccccc01", Token: "t", Persona: "ann", Story: "checkout", Kind: store.RunReplay}, false},
+	}
+	for _, c := range cases {
+		name, err := tn.Start(context.Background(), c.r, project.Project{})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := getSession(t, tn, name).Spec.Headless; got != c.want {
+			t.Errorf("%s: headless = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A cluster whose Session CRD is older than tiny v0.19.51 drops headless.
+// The run still starts, as an interactive session, as it did before.
+func TestStartRunsInteractiveWhenClusterDropsHeadless(t *testing.T) {
+	tn := newTiny()
+	base := tn.Client
+	tn.Client = interceptor.NewClient(base.(client.WithWatch), interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if s, ok := obj.(*agentsv1.Session); ok {
+				s.Spec.Headless = false
+			}
+			return c.Create(ctx, obj, opts...)
+		},
+	})
+	name, err := tn.Start(context.Background(), store.Run{ID: "dddddddd01", Token: "t", Persona: "ann", Story: "checkout"}, project.Project{})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if s := getSession(t, tn, name); s.Spec.Headless || s.Spec.Task == "" {
+		t.Errorf("spec = %+v", s.Spec)
+	}
+	d := &appsv1.DeploymentList{}
+	if err := tn.Client.List(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Items) != 1 {
+		t.Errorf("deployments = %d, want the run's one", len(d.Items))
+	}
+}

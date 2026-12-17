@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	"github.com/boarding-party/boardingparty/internal/store"
@@ -119,6 +118,15 @@ func (s *Service) verdict(ctx context.Context, r store.Run, now time.Time, timeo
 		if err != nil {
 			return "", err
 		}
+		if exists && (phase == "Failed" || phase == "Done") && r.Kind != store.RunReplay {
+			// The agent ended by itself. If its last word was the provider
+			// refusing it, that is the reason, with no wait: it won't retry.
+			if said, err := s.refused(r.ID, now, 0); err != nil {
+				log.Printf("run %s: read narration: %v", r.ID, err)
+			} else if said != "" {
+				return refusedReason(said), nil
+			}
+		}
 		switch {
 		case !exists:
 			return "lost on restart", nil
@@ -146,11 +154,11 @@ func (s *Service) verdict(ctx context.Context, r store.Run, now time.Time, timeo
 		}
 	}
 	if r.Kind != store.RunReplay {
-		msg, err := s.refused(r.ID, now)
+		msg, err := s.refused(r.ID, now, refusedGrace)
 		if err != nil {
 			log.Printf("run %s: read narration: %v", r.ID, err)
 		} else if msg != "" {
-			return "The AI provider stopped the run: " + strings.TrimRight(msg, ". ") + ". Check the Agent key on the Project page, then run it again.", nil
+			return refusedReason(msg), nil
 		}
 	}
 	if r.Kind == store.RunReplay && timeout > ReplayTimeout {

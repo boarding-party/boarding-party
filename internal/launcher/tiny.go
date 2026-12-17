@@ -92,8 +92,12 @@ func (t *Tiny) Start(ctx context.Context, r store.Run, p project.Project) (strin
 	s := &agentsv1.Session{
 		ObjectMeta: metav1.ObjectMeta{Namespace: t.Namespace, Name: name, Labels: map[string]string{runLabel: r.ID}},
 		Spec: agentsv1.SessionSpec{
-			Task:      Prompt(r),
-			Image:     t.WorkerImage,
+			Task:  Prompt(r),
+			Image: t.WorkerImage,
+			// One turn of claude -p. Anthropic bills it as Agent SDK use,
+			// which the monthly API credit of a Claude plan pays for; an
+			// interactive session on such a key is refused for no credit.
+			Headless:  true,
 			Model:     model,
 			Resources: &agentsv1.SessionResources{CPU: res.CPU, Memory: res.Memory},
 			MCPServers: []agentsv1.MCPServer{
@@ -114,7 +118,7 @@ func (t *Tiny) Start(ctx context.Context, r store.Run, p project.Project) (strin
 	if r.Kind == store.RunReplay {
 		// A replay runs a recorded journey with no model: a command session
 		// running bp-replay, with no agent credentials and no MCP servers.
-		s.Spec.Task, s.Spec.Model, s.Spec.MCPServers = "", "", nil
+		s.Spec.Task, s.Spec.Model, s.Spec.MCPServers, s.Spec.Headless = "", "", nil, false
 		s.Spec.Agent, s.Spec.Command = "command", t.replayCommand(r, p)
 	}
 	if r.Story == project.LeadStory {
@@ -126,7 +130,17 @@ func (t *Tiny) Start(ctx context.Context, r store.Run, p project.Project) (strin
 	if t.Owner != nil {
 		s.OwnerReferences = []metav1.OwnerReference{*t.Owner}
 	}
-	if err := session.Create(ctx, t.Client, s); err != nil {
+	sent := s.DeepCopy()
+	err := session.Create(ctx, t.Client, s)
+	if err != nil && strings.Contains(err.Error(), droppedHeadless) {
+		// tiny on this cluster is older than v0.19.51 and has no headless
+		// sessions. It refused and removed the session; start the run the
+		// way it started before, as an interactive one.
+		s = sent
+		s.Spec.Headless = false
+		err = session.Create(ctx, t.Client, s)
+	}
+	if err != nil {
 		if r.Kind == store.RunReplay && strings.Contains(err.Error(), `Unsupported value: "command"`) {
 			return "", errOldTinyReplay
 		}
@@ -152,6 +166,11 @@ func (t *Tiny) Start(ctx context.Context, r store.Run, p project.Project) (strin
 	}
 	return name, nil
 }
+
+// droppedHeadless is how tiny's refusal reads when headless is the one field
+// the cluster's Session CRD dropped. A refusal naming other fields too does
+// not match, and stays a refusal.
+const droppedHeadless = "silently dropped: headless. "
 
 // Stop deletes the session (its workload goes with it); a missing session is
 // success. The delete is foreground: the Session stays listed, with a

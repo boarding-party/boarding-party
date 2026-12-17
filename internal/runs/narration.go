@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -40,16 +41,22 @@ const refusedGrace = 45 * time.Second
 // refused returns the model provider's message when the run's agent stopped
 // on a failed model call: nothing can start it again, so waiting out the
 // run's time limit would only hide the reason.
-func (s *Service) refused(runID string, now time.Time) (string, error) {
+func (s *Service) refused(runID string, now time.Time, grace time.Duration) (string, error) {
 	n, err := s.Narration(runID)
 	if err != nil || len(n) == 0 {
 		return "", err
 	}
 	last := n[len(n)-1]
-	if !last.Error || now.Sub(last.At) < refusedGrace {
+	if !last.Error || now.Sub(last.At) < grace {
 		return "", nil
 	}
 	return last.Text, nil
+}
+
+// refusedReason is the outcome of a run the model provider stopped.
+func refusedReason(msg string) string {
+	return "The AI provider stopped the run: " + strings.TrimRight(msg, ". ") +
+		". Check the Agent key on the Project page, then run it again."
 }
 
 // ErrBadNarration means a narration report is too long or malformed.
