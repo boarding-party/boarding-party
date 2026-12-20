@@ -346,7 +346,7 @@ function RunStrip({ director, active, status, onChange }) {
   };
   const togglePause = async () => {
     const pausing = !status.paused;
-    if (pausing && !(await confirmDialog('Pause the cast? Running runs finish; nothing new starts until you resume.', { confirm: 'Pause' }))) return;
+    if (pausing && !(await confirmDialog('Pause runs? A run that is going finishes; no new run starts, by hand or on a schedule, until you resume.', { confirm: 'Pause runs' }))) return;
     act(() => api('api/pause', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ paused: pausing }) }));
   };
   const stop = async () => {
@@ -370,7 +370,7 @@ function RunStrip({ director, active, status, onChange }) {
           ${status.paused ? html` <span class="tag hold">Paused</span>` : null}</div>` : null}
       <div class="grow"></div>
       ${err ? html`<span class="small bad-text" role="alert">${err}</span>` : null}
-      ${status ? html`<button class="btn" type="button" disabled=${busy} onClick=${togglePause}>${status.paused ? 'Resume' : 'Pause'}</button>` : null}
+      ${status ? html`<button class="btn" type="button" disabled=${busy} onClick=${togglePause} title=${status.paused ? 'Let runs start again' : 'Stop new runs from starting. A run that is going finishes.'}>${status.paused ? 'Resume runs' : 'Pause runs'}</button>` : null}
       ${active ? html`<button class="btn danger-ghost" type="button" disabled=${busy} onClick=${stop}>Stop run</button>` : null}
       <a class="btn" href="#/project">Edit project</a>
     </div>`;
