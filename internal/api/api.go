@@ -453,6 +453,11 @@ func (s *server) getRun(w http.ResponseWriter, r *http.Request) {
 		out["blocked"] = blocked
 	}
 	cancel()
+	if checks, err := s.svc.APIChecks(run.ID); err != nil {
+		log.Printf("api: run %s API checks: %v", run.ID, err)
+	} else if len(checks) > 0 {
+		out["apiChecks"] = checks
+	}
 	if con, err := s.svc.Store.Console(run.ID); err != nil {
 		log.Printf("api: run %s console: %v", run.ID, err)
 	} else if len(con) > 0 {
@@ -654,7 +659,7 @@ func (s *server) getArtifact(w http.ResponseWriter, r *http.Request) {
 // recordNames are the artifacts the director writes itself; uploads may not
 // replace them.
 var recordNames = map[string]bool{runs.UsageName: true, runs.NarrationName: true, runs.BlockedName: true,
-	runs.ReplayResultName: true, tracesum.SummaryName: true}
+	runs.ReplayResultName: true, runs.APIChecksName: true, tracesum.SummaryName: true}
 
 func (s *server) putArtifact(w http.ResponseWriter, r *http.Request) {
 	run, err := s.svc.Active(r.PathValue("token"))

@@ -43,7 +43,7 @@ func TestPutNarration(t *testing.T) {
 func TestPutArtifactRefusesRecordNames(t *testing.T) {
 	srv, wsrv, svc := setupBoth(t, 1<<20)
 	run := startRun(t, srv, svc)
-	for _, n := range []string{"narration.json", "trace-summary.json", "usage.json", "blocked-hosts.json", "replay-result.json"} {
+	for _, n := range []string{"narration.json", "trace-summary.json", "usage.json", "blocked-hosts.json", "replay-result.json", "api-checks.json"} {
 		if r := do(t, "PUT", wsrv.URL+"/artifacts/"+run.Token+"/"+n, `[]`); r.StatusCode != 400 {
 			t.Errorf("upload %s = %d, want 400", n, r.StatusCode)
 		}

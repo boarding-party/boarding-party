@@ -61,6 +61,9 @@ type Project struct {
 	Logins []Login `json:"logins,omitempty"`
 	// SiteAuth answers the HTTP basic auth on one of the sites. Optional.
 	SiteAuth *SiteAuth `json:"siteAuth,omitempty"`
+	// APIs are services the director may read for a run, with a key the
+	// run never holds, to check what a persona's actions caused. Optional.
+	APIs []API `json:"apis,omitempty"`
 }
 
 // Time zone and budget defaults and bounds.
@@ -347,6 +350,9 @@ func (p Project) validate() error {
 		return err
 	}
 	if err := p.normaliseSiteAuth(); err != nil {
+		return err
+	}
+	if err := p.normaliseAPIs(); err != nil {
 		return err
 	}
 	seen := map[string]bool{}

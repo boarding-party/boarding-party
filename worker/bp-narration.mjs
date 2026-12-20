@@ -41,6 +41,10 @@ function actionText(name, input) {
   const tool = name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
   if (tool === 'Bash') return tool;
   const i = input && typeof input === 'object' ? input : {};
+  // An API check names the API and the path it read, without the query.
+  if (tool === 'api_get' && typeof i.api === 'string' && typeof i.path === 'string') {
+    return `${tool}: ${i.api.trim()} ${i.path.trim().split(/[?#]/)[0]}`;
+  }
   const what = [i.element, i.url, i.key].find((v) => typeof v === 'string' && v.trim());
   return what ? `${tool}: ${what.trim()}` : tool;
 }

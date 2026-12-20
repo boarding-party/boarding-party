@@ -75,6 +75,13 @@ func (s *Service) SaveJourney(token string, in SaveJourney) (store.Revision, err
 	if err != nil {
 		return store.Revision{}, err
 	}
+	// A replay has no model and no director tools, so it can't repeat an
+	// API check: a journey of this run would pass without checking.
+	if checks, err := s.APIChecks(r.ID); err != nil {
+		return store.Revision{}, err
+	} else if len(checks) > 0 {
+		return store.Revision{}, errors.New("this run checked an API with api_get, which a replay can't repeat: save no journey, and call journey_decision with kind " + DecisionNotRecorded + " and that reason")
+	}
 	if err := checkText(in.Code, in.Reason); err != nil {
 		return store.Revision{}, err
 	}

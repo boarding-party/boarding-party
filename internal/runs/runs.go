@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -228,6 +229,9 @@ type Service struct {
 	// Probe opens a site the way a run does, for the health report; nil
 	// leaves sites out of it.
 	Probe func(ctx context.Context, site string, creds *project.HTTPCredentials) health.SiteResult
+	// APIClient makes the API checks' calls; nil is the fenced client
+	// (safeAPIClient). Tests set it.
+	APIClient *http.Client
 	// OnFinish, when set, is called after any run leaves the active states.
 	OnFinish func()
 	// StagingURL, when set, returns the staging URL the cloud gave the

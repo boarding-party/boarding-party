@@ -104,7 +104,7 @@ function storiesFor(project, personaName) {
 function parseRoute(hash) {
   const parts = (hash || '').replace(/^#\/?/, '').split('?')[0].split('/');
   if (parts[0] === 'project') {
-    const section = ['general', 'sites', 'agent', 'inbox', 'assistants', 'files', 'roles', 'danger'].includes(parts[1]) ? parts[1] : 'general';
+    const section = ['general', 'sites', 'apis', 'agent', 'inbox', 'assistants', 'files', 'roles', 'danger'].includes(parts[1]) ? parts[1] : 'general';
     return { page: 'project', section, roleN: section === 'roles' && /^[1-9][0-9]*$/.test(parts[2] || '') ? parts[2] : '' };
   }
   if (parts[0] === 'inbox') return { page: 'inbox' };
@@ -1223,6 +1223,13 @@ function RunPage({ id, onChange }) {
           ${n === 'trace.zip' ? html`<a class="small" href=${traceViewerURL(run.id)} target="_blank" rel="noopener">Open full trace</a>` : null}</li>`)}</ul>`
         : html`<p class="muted small" style="margin:0">No files yet.</p>`}
     </div>
+    ${(data.apiChecks || []).length ? html`<div class="card" id="api-checks">
+      <h2>API checks</h2>
+      <p class="hint">What the persona asked the director to read, to check its result. The answers are not kept.</p>
+      <ul class="files">${data.apiChecks.map((c, i) => html`<li key=${i}>
+        <code>${c.api} ${c.path}</code>
+        <span class="small muted"> ${c.error ? c.error : `HTTP ${c.status}, ${c.bytes} bytes`}</span></li>`)}</ul>
+    </div>` : null}
     ${blocked.length ? html`<${BlockedHosts} hosts=${blocked} />` : null}`;
 
   const tabs = lead
@@ -1338,7 +1345,7 @@ const USAGE_NAME = 'usage.json';
 // HIDDEN_FILES are the director's own records of a run, shown in their tabs
 // rather than as files: refused hosts (runs.BlockedName), token usage, the
 // narration (runs.NarrationName) and the trace summary (tracesum.SummaryName).
-const HIDDEN_FILES = new Set(['blocked-hosts.json', USAGE_NAME, 'narration.json', 'trace-summary.json']);
+const HIDDEN_FILES = new Set(['blocked-hosts.json', USAGE_NAME, 'narration.json', 'trace-summary.json', 'api-checks.json']);
 
 // fmtUsage says how many tokens the agent read and wrote. Every turn re-reads
 // the conversation so far, so most of what it reads comes from the cache,

@@ -15,6 +15,10 @@ assert.deepEqual(narrationOf(line([{ type: 'text', text: "I'll try the postcode 
 assert.deepEqual(narrationOf(line([{ type: 'tool_use', name: 'mcp__pw__browser_click', input: { element: 'Pay button', ref: 'e12' } }]), []),
   [{ at, kind: 'action', text: 'browser_click: Pay button' }]);
 
+// An API check names the API and the path it read, without the query.
+assert.deepEqual(narrationOf(line([{ type: 'tool_use', name: 'mcp__bp__api_get', input: { api: 'market', path: '/items/42?fields=price' } }]), []),
+  [{ at, kind: 'action', text: 'api_get: market /items/42' }]);
+
 // Bash shows its name only: its commands carry the upload URL.
 assert.deepEqual(narrationOf(line([{ type: 'tool_use', name: 'Bash', input: { command: 'curl -T a http://bp-director.x.svc:8080/artifacts/TOKEN123/a' } }]), ['TOKEN123']),
   [{ at, kind: 'action', text: 'Bash' }]);

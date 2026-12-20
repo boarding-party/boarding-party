@@ -38,10 +38,12 @@ func MaskIdentity(pe Persona) map[string]string {
 }
 
 // ScrubSecrets returns what the director swaps out of the named persona's
-// uploads: its Secrets and the site's basic auth, which the browser context
-// answers and the agent can never type.
+// uploads: its Secrets, the site's basic auth, which the browser context
+// answers and the agent can never type, and the API keys, which only the
+// director holds.
 func (p Project) ScrubSecrets(persona string) map[string]string {
 	out := p.Secrets(persona)
 	p.siteAuthSecrets(out)
+	p.apiKeySecrets(out)
 	return out
 }

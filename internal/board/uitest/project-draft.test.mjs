@@ -37,3 +37,20 @@ test('the site password belongs to its site row and follows it', () => {
   d.siteAuth.row = d.sites[0].id;
   assert.equal(toJSON(d).siteAuth.site, 'https://www.x.test');
 });
+
+test('a save keeps the APIs, and drops rows left empty', () => {
+  const p = {
+    name: 'p', sites: ['https://x.test'],
+    apis: [{ name: 'market', url: 'https://api.market.example/v2', header: 'X-Key', key: 'Bearer abc' }, { name: 'open', url: 'https://open.example' }],
+    roles: [],
+  };
+  const d = fromProject(p);
+  assert.equal(d.apis.length, 2);
+  d.apis.push({ id: 'x', name: ' ', url: '', header: '', key: '' });
+  d.apis[1].name = ' open ';
+  assert.deepEqual(toJSON(d).apis, [
+    { name: 'market', url: 'https://api.market.example/v2', header: 'X-Key', key: 'Bearer abc' },
+    { name: 'open', url: 'https://open.example' },
+  ]);
+  assert.equal('apis' in toJSON(fromProject({ name: 'p', sites: ['https://x.test'], roles: [] })), false);
+});

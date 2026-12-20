@@ -12,8 +12,8 @@ import (
 const SavedSecret = "(saved on the board)"
 
 // HideSecrets returns a copy of p with every owner password replaced by
-// SavedSecret: the logins', the site's basic auth and, for a persona signed
-// in with a login, its identity's password. A persona's own password, one it
+// SavedSecret: the logins', the site's basic auth, the API keys and, for a
+// persona signed in with a login, its identity's password. A persona's own password, one it
 // made signing up, is its own and stays.
 func (p Project) HideSecrets() Project {
 	c := p.clone()
@@ -22,6 +22,11 @@ func (p Project) HideSecrets() Project {
 	}
 	if c.SiteAuth != nil {
 		c.SiteAuth.Password = SavedSecret
+	}
+	for i := range c.APIs {
+		if c.APIs[i].Key != "" {
+			c.APIs[i].Key = SavedSecret
+		}
 	}
 	for ri := range c.Roles {
 		for pi := range c.Roles[ri].Personas {
@@ -67,6 +72,24 @@ func (p *Project) KeepSecrets(saved Project) error {
 			return fmt.Errorf("site password: %s", where)
 		}
 		a.Password = old.Password
+	}
+	// An API key goes back only to the address and header it was saved
+	// for: anywhere else, the director would send it to a stranger.
+	for i := range p.APIs {
+		a := &p.APIs[i]
+		if a.Key == "" {
+			continue
+		}
+		old, ok := saved.APINamed(strings.TrimSpace(a.Name))
+		base, err := apiBase(a.URL)
+		header := strings.TrimSpace(a.Header)
+		if header == "" {
+			header = DefaultAPIHeader
+		}
+		if a.Key != SavedSecret || !ok || old.Key == "" || err != nil || base != old.URL || !strings.EqualFold(header, old.Header) {
+			return fmt.Errorf("API %q: set API keys on the board (Project page), not through the assistant", a.Name)
+		}
+		a.Key = old.Key
 	}
 	for ri := range p.Roles {
 		for pi := range p.Roles[ri].Personas {

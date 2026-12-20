@@ -109,6 +109,7 @@ export function fromProject(p) {
     // Not edited here, but carried so a save never drops them.
     resources: p.resources || null,
     logins: p.logins || [],
+    apis: (p.apis || []).map((a) => ({ id: nid(), name: a.name || '', url: a.url || '', header: a.header || '', key: a.key || '' })),
     // The site password belongs to one site row, matched by origin.
     siteAuth: { site: (p.siteAuth && p.siteAuth.site) || '', username: (p.siteAuth && p.siteAuth.username) || '', password: (p.siteAuth && p.siteAuth.password) || '',
       row: (p.siteAuth && (sites.find((x) => originOf(x.v) && originOf(x.v) === originOf(p.siteAuth.site)) || {}).id) || '' },
@@ -181,6 +182,16 @@ function siteAuthToJSON(a, sites) {
   return { site: (r ? r.v : a.site).trim(), username: a.username.trim(), password: a.password };
 }
 
+// apisToJSON returns the APIs to save: rows left wholly empty are dropped,
+// and the key is kept exactly as typed.
+function apisToJSON(apis) {
+  return (apis || []).filter((a) => a.name.trim() || a.url.trim() || a.header.trim() || a.key).map((a) => ({
+    name: a.name.trim(), url: a.url.trim(),
+    ...(a.header.trim() ? { header: a.header.trim() } : {}),
+    ...(a.key ? { key: a.key } : {}),
+  }));
+}
+
 export function toJSON(d) {
   const targets = storyTargets(d.roles);
   const handoffs = (s) => s.handoffs.map((id) => targets.get(id)).filter((t) => t && t.role && t.story);
@@ -196,6 +207,7 @@ export function toJSON(d) {
     ...(d.dailyBudget.trim() !== '' && isFinite(Number(d.dailyBudget)) ? { dailyBudget: Number(d.dailyBudget) } : {}),
     ...(d.resources ? { resources: d.resources } : {}),
     ...(d.logins.length ? { logins: d.logins } : {}),
+    ...(apisToJSON(d.apis).length ? { apis: apisToJSON(d.apis) } : {}),
     ...(siteAuthToJSON(d.siteAuth, d.sites) ? { siteAuth: siteAuthToJSON(d.siteAuth, d.sites) } : {}),
     ...(d.allowFrom.length || d.authServId.trim() ? { inbox: { allowFrom: d.allowFrom, ...(d.authServId.trim() ? { authServId: d.authServId.trim() } : {}) } } : {}),
     roles: d.roles.map((r) => ({
@@ -406,6 +418,8 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
           rows=${draft.extraHosts} placeholder="cdn.example.com" addLabel="Add host"
           onChange=${(fn) => edit((d) => fn(d.extraHosts))} />
       </div>`;
+  } else if (section === 'apis') {
+    body = html`<${APIsCard} apis=${draft.apis} onChange=${(fn) => edit((d) => fn(d.apis))} />`;
   } else if (section === 'agent') {
     body = html`<${AgentKeyCard} />`;
   } else if (section === 'danger') {
@@ -507,6 +521,7 @@ export function ProjectPage({ section = 'general', roleN = '', onSaved, onDirty 
         <nav class="subnav" aria-label="Project sections">
           ${link('#/project/general', 'General', section === 'general', changed('name', 'model', 'nodePool', 'runtimeClass', 'timezone', 'locale', 'dailyBudget'))}
           ${link('#/project/sites', 'Sites and hosts', section === 'sites', changed('sites', 'extraHosts', 'siteAuth'))}
+          ${link('#/project/apis', html`APIs to check${draft.apis.length ? html` <span class="count">${draft.apis.length}</span>` : null}`, section === 'apis', changed('apis'))}
           ${link('#/project/agent', 'Agent key', section === 'agent', false)}
           ${link('#/project/inbox', 'Inbox', section === 'inbox', changed('inbox'))}
           ${link('#/project/assistants', 'AI assistants', section === 'assistants', false)}
@@ -662,6 +677,40 @@ function SitesField({ rows, auth, warn, onChange }) {
       </div>
       <div><button class="btn ghost" type="button" onClick=${() => onChange((d) => { d.sites.push(row()); })}>Add site</button></div>
       ${auth.row ? html`<span class="hint">One site can have a password for now.</span>` : null}
+    </div>`;
+}
+
+// APIsCard edits the services the director may read for a run. The key is
+// typed here only: the director adds it to each call, and no persona, run
+// pod or assistant ever holds it.
+function APIsCard({ apis, onChange }) {
+  const set = (i, k) => (e) => { const v = e.currentTarget.value; onChange((l) => { l[i][k] = v; }); };
+  return html`
+    <div class="card">
+      <h2>APIs to check</h2>
+      <p class="hint">For a story whose result shows somewhere a browser can't go, such as a listing on a marketplace your site sends products to. A persona asks, the director reads the API and hands back the answer. Reads only (GET). The key stays with the director: personas and AI assistants never see it. A run that checks an API records no journey, so its story stays an AI run.</p>
+      <div class="list">
+        ${apis.map((a, i) => html`<div key=${a.id} class="siterow">
+          <div class="row nowrap">
+            <input aria-label=${'API ' + (i + 1) + ' name'} placeholder="Name, such as market" value=${a.name} style="max-width:180px"
+              autocomplete="off" spellcheck="false" onInput=${set(i, 'name')} />
+            <input aria-label=${'API ' + (i + 1) + ' URL'} placeholder="https://api.shop.example/v2" value=${a.url}
+              autocomplete="off" spellcheck="false" onInput=${set(i, 'url')} />
+            <button class="btn icon" type="button" title="Remove" aria-label=${'Remove ' + (a.name || 'API')}
+              onClick=${() => onChange((l) => { l.splice(i, 1); })}>×</button>
+          </div>
+          <div class="row nowrap" style="margin-top:6px">
+            <input aria-label=${'API ' + (i + 1) + ' header'} placeholder="Header (Authorization)" value=${a.header} style="max-width:180px"
+              autocomplete="off" spellcheck="false" onInput=${set(i, 'header')} />
+            <input aria-label=${'API ' + (i + 1) + ' key'} placeholder="Key: the header's whole value, such as Bearer abc123" type="password" value=${a.key}
+              autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore onInput=${set(i, 'key')} />
+          </div>
+          ${a.url.trim() && !/^https:\/\//i.test(a.url.trim()) ? html`<div class="warn">The URL must start with https://.</div>` : null}
+        </div>`)}
+      </div>
+      <div><button class="btn ghost" type="button" disabled=${apis.length >= 10}
+        onClick=${() => onChange((l) => { l.push({ id: nid(), name: '', url: '', header: '', key: '' }); })}>Add API</button></div>
+      <p class="hint" style="margin-top:10px">Use a read-only key where the service offers one. Stories mention the API by name, for example: "then check on market that the price changed".</p>
     </div>`;
 }
 
