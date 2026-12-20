@@ -105,7 +105,7 @@ func TestToolsCoverTheBoard(t *testing.T) {
 	}
 	for _, n := range []string{"project_get", "project_apply", "project_setup", "role_upsert", "persona_upsert", "persona_remove",
 		"story_upsert", "story_remove", "run_start", "runs_list", "run_get", "run_stop", "pause", "issues_list",
-		"issue_set_status", "journeys_list", "journey_replay", "lead_get", "messages_list", "audit", "health"} {
+		"issue_set_status", "journeys_list", "journey_replay", "lead_get", "lead_task", "lead_task_cancel", "messages_list", "audit", "health"} {
 		if !have[n] {
 			t.Errorf("no %s tool", n)
 		}
@@ -202,5 +202,27 @@ func TestHealthSaysWhatStopsRuns(t *testing.T) {
 	}
 	if seen["Project"] != "ok" || seen["Recent runs"] == "" {
 		t.Fatalf("items: %+v", rep.Items)
+	}
+}
+
+// An assistant hands the project's own lead a task and takes it back.
+func TestLeadTaskTools(t *testing.T) {
+	_, cs := connect(t)
+	out, isErr := call(t, cs, "lead_task", map[string]any{"text": "check the new tax checker"})
+	if isErr || !strings.Contains(out, `"state":"open"`) {
+		t.Fatalf("lead_task: %v %s", isErr, out)
+	}
+	var tk struct{ ID int64 }
+	if err := json.Unmarshal([]byte(out), &tk); err != nil || tk.ID == 0 {
+		t.Fatalf("task id: %v %s", err, out)
+	}
+	if out, isErr := call(t, cs, "lead_get", map[string]any{}); isErr || !strings.Contains(out, "check the new tax checker") {
+		t.Fatalf("lead_get with no persona: %v %s", isErr, out)
+	}
+	if out, isErr := call(t, cs, "lead_task_cancel", map[string]any{"id": tk.ID}); isErr {
+		t.Fatalf("lead_task_cancel: %s", out)
+	}
+	if out, isErr := call(t, cs, "lead_task", map[string]any{"text": " "}); !isErr {
+		t.Fatalf("empty task accepted: %s", out)
 	}
 }

@@ -45,13 +45,15 @@ func (s *Store) RawProject() (project.Project, error) {
 	return p, err
 }
 
-// Project returns the project the director runs: the user's file plus one
-// role per child that is not stopped and whose lead is still a lead.
+// Project returns the project the director runs: the user's file, its
+// built-in lead, and one role per child that is not stopped and whose lead
+// is still a lead.
 func (s *Store) Project() (project.Project, error) {
 	p, err := s.RawProject()
 	if err != nil {
 		return p, err
 	}
+	p = p.WithBuiltinLead()
 	cs, err := s.AllChildren()
 	if err != nil {
 		return project.Project{}, err

@@ -234,3 +234,86 @@ func TestLeadDeclineAsk(t *testing.T) {
 		t.Fatalf("maxChildren changed to %d", pe.Lead.Children())
 	}
 }
+
+// The project's own lead takes tasks from the board: add, list, cancel.
+func TestLeadTasksAPI(t *testing.T) {
+	srv, _, svc := setupBoth(t, 1024)
+	withLead(t, svc)
+
+	req, _ := http.NewRequest("POST", srv.URL+"/api/lead/tasks", strings.NewReader(`{"text":"check the new tax checker"}`))
+	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-BP-Actor", "ann@x.test")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var tk store.LeadTask
+	json.NewDecoder(resp.Body).Decode(&tk)
+	if resp.StatusCode != 201 || tk.ID == 0 || tk.State != store.TaskOpen || tk.By != "ann@x.test" {
+		t.Fatalf("add %d %+v", resp.StatusCode, tk)
+	}
+	if code := send(t, "POST", srv.URL+"/api/lead/tasks", `{"text":"  "}`).StatusCode; code != 400 {
+		t.Fatalf("empty task %d", code)
+	}
+
+	var lead struct {
+		Builtin     bool `json:"builtin"`
+		MaxSessions int  `json:"maxSessions"`
+		Tasks       []store.LeadTask
+		Children    []any
+	}
+	resp = send(t, "GET", srv.URL+"/api/leads/"+project.BuiltinLead, "")
+	if resp.StatusCode != 200 {
+		t.Fatalf("get the built-in lead %d", resp.StatusCode)
+	}
+	json.NewDecoder(resp.Body).Decode(&lead)
+	if !lead.Builtin || lead.MaxSessions < 2 || len(lead.Tasks) != 1 || lead.Tasks[0].Text != "check the new tax checker" || lead.Children == nil {
+		t.Fatalf("lead %+v", lead)
+	}
+	// A hand-made lead has no tasks.
+	var kate map[string]any
+	json.NewDecoder(send(t, "GET", srv.URL+"/api/leads/Kate", "").Body).Decode(&kate)
+	if _, has := kate["tasks"]; has || kate["builtin"] == true {
+		t.Fatalf("Kate %+v", kate)
+	}
+	// The built-in lead wakes for tasks, not by hand.
+	if code := send(t, "POST", srv.URL+"/api/leads/"+project.BuiltinLead+"/wake", "").StatusCode; code != 400 {
+		t.Fatalf("wake by hand %d", code)
+	}
+
+	id := strings.TrimSpace(string(mustJSON(t, tk.ID)))
+	if code := send(t, "DELETE", srv.URL+"/api/lead/tasks/"+id, "").StatusCode; code != 204 {
+		t.Fatalf("cancel %d", code)
+	}
+	if code := send(t, "DELETE", srv.URL+"/api/lead/tasks/"+id, "").StatusCode; code != 404 {
+		t.Fatalf("cancel twice %d", code)
+	}
+	if code := send(t, "DELETE", srv.URL+"/api/lead/tasks/nope", "").StatusCode; code != 404 {
+		t.Fatalf("bad id %d", code)
+	}
+	if got, _ := svc.Store.LeadTask(tk.ID); got.State != store.TaskCancelled {
+		t.Fatalf("task %+v", got)
+	}
+	as, err := svc.Store.AuditLog(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, a := range as {
+		seen[a.Action] = true
+	}
+	if !seen["lead.task"] || !seen["lead.task.cancel"] {
+		t.Fatalf("audit %+v", as)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

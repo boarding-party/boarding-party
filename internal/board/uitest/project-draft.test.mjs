@@ -54,3 +54,10 @@ test('a save keeps the APIs, and drops rows left empty', () => {
   ]);
   assert.equal('apis' in toJSON(fromProject({ name: 'p', sites: ['https://x.test'], roles: [] })), false);
 });
+
+test("the built-in lead's limits survive a save", () => {
+  const lead = { dailyBudget: 5, dailyRuns: 20, maxChildren: 9 };
+  const out = toJSON(fromProject({ name: 'p', sites: ['https://x.test'], lead, roles: [] }));
+  assert.deepEqual(out.lead, lead);
+  assert.equal('lead' in toJSON(fromProject({ name: 'p', sites: ['https://x.test'], roles: [] })), false);
+});

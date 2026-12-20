@@ -35,6 +35,8 @@ var auditActions = map[string]string{
 	"POST /api/leads/{persona}/wake":         "lead.wake",
 	"POST /api/leads/{persona}/raise":        "lead.raise",
 	"POST /api/leads/{persona}/decline":      "lead.decline",
+	"POST /api/lead/tasks":                   "lead.task",
+	"DELETE /api/lead/tasks/{id}":            "lead.task.cancel",
 	"POST /api/setup":                        "project.setup",
 	"POST /api/runs/{id}/login":              "run.login",
 	"PUT /api/children/{name}":               "child.adopt",

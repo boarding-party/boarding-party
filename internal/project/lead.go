@@ -41,6 +41,9 @@ type Lead struct {
 	MaxChildren int `json:"maxChildren,omitempty"`
 	// WakeAt is the daily wake time, HH:MM in the project's time zone; empty means DefaultLeadWake.
 	WakeAt string `json:"wakeAt,omitempty"`
+	// builtin marks the lead the director adds to every project; it wakes
+	// only for the owner's tasks. Never read from a project file.
+	builtin bool
 }
 
 // IsLead reports whether the persona has any lead power ticked.

@@ -17,6 +17,10 @@ import (
 // today. Unlike ErrOverBudget it stops only that lead and its children.
 var ErrLeadOverBudget = errors.New("the lead's budget is spent")
 
+// ErrTaskOnly means the project's own lead was asked to wake by hand: it
+// wakes only for a task.
+var ErrTaskOnly = fmt.Errorf("%w: the project's lead wakes for a task; give it one", ErrInvalid)
+
 // LeadUsage is what a lead and its children used today. Spent covers the
 // lead's own runs too; Runs counts only its children's, so planning never
 // eats the runs meant for testing.
@@ -108,6 +112,9 @@ func (s *Service) WakeLead(lead, reason string, now time.Time) (store.Queued, er
 	if !ok || !pe.IsLead() {
 		return store.Queued{}, fmt.Errorf("%w: %q is not a lead", ErrInvalid, lead)
 	}
+	if pe.IsBuiltinLead() {
+		return store.Queued{}, ErrTaskOnly
+	}
 	busy, err := s.personaBusy(lead)
 	if err != nil {
 		return store.Queued{}, err
@@ -177,6 +184,12 @@ func (s *Service) childClash(p project.Project) (string, error) {
 		}
 		if a, err := mail.ParseAddress(c.Persona.Identity["email"]); err == nil && emails[strings.ToLower(a.Address)] {
 			return fmt.Sprintf("the address %s belongs to %s, a lead's persona", a.Address, c.Name), nil
+		}
+		if c.Lead == project.BuiltinLead {
+			if pe, _, ok := p.WithBuiltinLead().Persona(c.Lead); !ok || !pe.IsBuiltinLead() {
+				return fmt.Sprintf("%s is the name of the project's own lead, which has personas it made; pick another name", project.BuiltinLead), nil
+			}
+			continue
 		}
 		if _, _, ok := p.Persona(c.Lead); !ok {
 			return fmt.Sprintf("%s has personas it made; delete or adopt them on its lead page before renaming or removing %s", c.Lead, c.Lead), nil

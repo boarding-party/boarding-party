@@ -194,6 +194,9 @@ func (s *Service) RaiseLeadLimit(ctx context.Context, lead string, a Ask) error 
 	if err != nil {
 		return err
 	}
+	if _, _, hand := p.Persona(lead); !hand && lead == project.BuiltinLead {
+		return s.raiseBuiltin(p, a)
+	}
 	l, ok := leadLimits(p, lead)
 	if !ok {
 		return fmt.Errorf("%w: %q is not a lead", ErrInvalid, lead)
@@ -214,6 +217,38 @@ func (s *Service) RaiseLeadLimit(ctx context.Context, lead string, a Ask) error 
 		}
 		pe.Lead = &nl
 	})
+	return s.Store.PutProject(p)
+}
+
+// raiseBuiltin raises a limit of the built-in lead, which lives on the
+// project p (the owner's file). Its budget is never above the project's, so
+// a bigger one raises the project's daily budget too.
+func (s *Service) raiseBuiltin(p project.Project, a Ask) error {
+	l, ok := leadLimits(p.WithBuiltinLead(), project.BuiltinLead)
+	if !ok {
+		return fmt.Errorf("%w: %q is not a lead", ErrInvalid, project.BuiltinLead)
+	}
+	if err := CheckAsk(l, a); err != nil {
+		return err
+	}
+	nl := project.Lead{}
+	if p.Lead != nil {
+		nl = *p.Lead
+	}
+	switch a.Limit {
+	case AskChildren:
+		nl.MaxChildren = int(a.To)
+	case AskRuns:
+		nl.DailyRuns = int(a.To)
+	case AskBudget:
+		to := a.To
+		nl.DailyBudget = &to
+		if p.Budget() < to {
+			pb := to
+			p.DailyBudget = &pb
+		}
+	}
+	p.Lead = &nl
 	return s.Store.PutProject(p)
 }
 

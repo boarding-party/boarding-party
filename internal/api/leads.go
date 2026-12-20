@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/boarding-party/boardingparty/internal/project"
 	"github.com/boarding-party/boardingparty/internal/runs"
+	"github.com/boarding-party/boardingparty/internal/sched"
 	"github.com/boarding-party/boardingparty/internal/store"
 )
 
@@ -92,7 +94,60 @@ func (s *server) getLead(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"lead": pe, "usage": u, "children": children, "log": log, "ask": ask})
+	out := map[string]any{"lead": pe, "usage": u, "children": children, "log": log, "ask": ask}
+	if pe.IsBuiltinLead() {
+		tasks, err := s.svc.Store.LeadTasks(leadTasksShown)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		out["builtin"], out["tasks"], out["maxSessions"] = true, tasks, sched.MaxTaskSessions
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// leadTasksShown is how many tasks the lead page shows.
+const leadTasksShown = 30
+
+// addLeadTask gives the project's own lead a task from the board.
+func (s *server) addLeadTask(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Text string `json:"text"`
+	}
+	if !mediaTypeIs(r, jsonType) {
+		http.Error(w, "content type must be application/json", http.StatusUnsupportedMediaType)
+		return
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	t, err := s.svc.AddLeadTask(in.Text, r.Header.Get("X-BP-Actor"), time.Now().UTC())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if s.svc.OnFinish != nil {
+		s.svc.OnFinish() // wake the scheduler
+	}
+	writeJSON(w, http.StatusCreated, t)
+}
+
+// cancelLeadTask takes back a task that is still open.
+func (s *server) cancelLeadTask(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if err := s.svc.CancelLeadTask(id, time.Now().UTC()); err != nil {
+		fail(w, err)
+		return
+	}
+	if s.svc.OnFinish != nil {
+		s.svc.OnFinish() // the next task may start
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // raiseLead is the lead page's answer to an ask: it raises one limit.
@@ -137,6 +192,10 @@ func (s *server) declineLead(w http.ResponseWriter, r *http.Request) {
 // wakeLead is "Run now" on the lead page.
 func (s *server) wakeLead(w http.ResponseWriter, r *http.Request) {
 	q, err := s.svc.WakeLead(r.PathValue("persona"), "Run from the board", time.Now().UTC())
+	if errors.Is(err, runs.ErrTaskOnly) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if errors.Is(err, runs.ErrInvalid) {
 		http.Error(w, "not a lead", http.StatusNotFound)
 		return

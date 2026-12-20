@@ -28,7 +28,7 @@ function askSubject(subject) {
   return say && to !== undefined && !Number.isNaN(Number(to)) ? say(Number(to)) : subject;
 }
 
-const VERBS = { ask: 'asked', decline: 'you kept' };
+const VERBS = { ask: 'asked', decline: 'you kept', task_done: 'finished a task' };
 
 // logLine is a lead log entry's verb and subject as the decisions list
 // shows them.

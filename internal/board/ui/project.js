@@ -108,6 +108,7 @@ export function fromProject(p) {
     dailyBudget: p.dailyBudget != null ? String(p.dailyBudget) : '',
     // Not edited here, but carried so a save never drops them.
     resources: p.resources || null,
+    lead: p.lead || null, // the built-in lead's limits
     logins: p.logins || [],
     apis: (p.apis || []).map((a) => ({ id: nid(), name: a.name || '', url: a.url || '', header: a.header || '', key: a.key || '' })),
     // The site password belongs to one site row, matched by origin.
@@ -206,6 +207,7 @@ export function toJSON(d) {
     ...(d.locale.trim() ? { locale: d.locale.trim() } : {}),
     ...(d.dailyBudget.trim() !== '' && isFinite(Number(d.dailyBudget)) ? { dailyBudget: Number(d.dailyBudget) } : {}),
     ...(d.resources ? { resources: d.resources } : {}),
+    ...(d.lead ? { lead: d.lead } : {}),
     ...(d.logins.length ? { logins: d.logins } : {}),
     ...(apisToJSON(d.apis).length ? { apis: apisToJSON(d.apis) } : {}),
     ...(siteAuthToJSON(d.siteAuth, d.sites) ? { siteAuth: siteAuthToJSON(d.siteAuth, d.sites) } : {}),

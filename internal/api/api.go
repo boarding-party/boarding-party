@@ -126,6 +126,8 @@ func admin(svc *runs.Service, maxBytes int64, token string, hub *live.Hub, mail 
 	mux.HandleFunc("POST /api/leads/{persona}/wake", s.wakeLead)
 	mux.HandleFunc("POST /api/leads/{persona}/raise", s.raiseLead)
 	mux.HandleFunc("POST /api/leads/{persona}/decline", s.declineLead)
+	mux.HandleFunc("POST /api/lead/tasks", s.addLeadTask)
+	mux.HandleFunc("DELETE /api/lead/tasks/{id}", s.cancelLeadTask)
 	mux.HandleFunc("PUT /api/children/{name}", s.adoptChild)
 	mux.HandleFunc("DELETE /api/children/{name}", s.deleteChild)
 	mux.HandleFunc("GET /api/journeys", s.listJourneys)

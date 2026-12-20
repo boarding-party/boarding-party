@@ -16,6 +16,7 @@ import (
 
 	"github.com/boarding-party/boardingparty/internal/project"
 	"github.com/boarding-party/boardingparty/internal/runs"
+	"github.com/boarding-party/boardingparty/internal/sched"
 	"github.com/boarding-party/boardingparty/internal/store"
 )
 
@@ -88,6 +89,14 @@ type handmadeInfo struct {
 	Stories []storyInfo       `json:"stories"`
 }
 
+// taskInfo is the owner's task as the lead sees it. Session counts the lead
+// runs the task has had, this one included, of at most Max.
+type taskInfo struct {
+	Text    string `json:"text"`
+	Session int    `json:"session"`
+	Max     int    `json:"max"`
+}
+
 type leadAssignment struct {
 	Lead        leadInfo        `json:"lead"`
 	Sites       []string        `json:"sites"`
@@ -100,6 +109,9 @@ type leadAssignment struct {
 	Issues      []knownIssue    `json:"issues,omitempty"`     // only with seeRuns
 	Notes       json.RawMessage `json:"notes"`
 	WokeBecause string          `json:"wokeBecause"`
+	// Task is the owner's task this run works on; only the project's
+	// built-in lead gets one.
+	Task *taskInfo `json:"task,omitempty"`
 	// Declined are the limits the owner said no to raising, at the value they kept.
 	Declined map[string]float64 `json:"declined,omitempty"`
 }
@@ -212,6 +224,15 @@ func (s *leadTools) assignment(ctx context.Context, c leadCtx) (leadAssignment, 
 	var rc store.RunContext
 	if json.Unmarshal(c.run.Context, &rc) == nil {
 		a.WokeBecause = rc.Reason
+	}
+	if rc.Task != 0 {
+		tk, err := s.st.LeadTask(rc.Task)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return leadAssignment{}, err
+		}
+		if err == nil && tk.State == store.TaskOpen {
+			a.Task = &taskInfo{Text: tk.Text, Session: tk.Sessions, Max: sched.MaxTaskSessions}
+		}
 	}
 	if a.Declined, err = runs.Declined(s.st, c.lead.Name, l); err != nil {
 		return leadAssignment{}, err
@@ -503,6 +524,13 @@ func (s *leadTools) canJoin(c leadCtx, reportID, issueID string) (string, error)
 	return "", nil
 }
 
+// maxTaskSummary bounds a lead's report on a task.
+const maxTaskSummary = 2000
+
+type taskDoneArgs struct {
+	Summary string `json:"summary" jsonschema:"what you added, what the runs found and what is still open, in a few plain sentences"`
+}
+
 func addLeadTools(s *mcp.Server, lt *leadTools) {
 	seeRuns := func(l project.Lead) bool { return l.SeeRuns }
 	create := func(l project.Lead) bool { return l.CreatePersonas }
@@ -747,6 +775,35 @@ func addLeadTools(s *mcp.Server, lt *leadTools) {
 				return nil, nil, err
 			}
 			return text("stopped")
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "task_done",
+		Description: "Lead only. Report the owner's task in your assignment as finished: summary is a few plain sentences for the owner on what you added, what the runs found and what is still open. Call it once the task's runs have finished and you have read them, or at once when the task needs nothing new."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in taskDoneArgs) (*mcp.CallToolResult, any, error) {
+			c, bad, err := lt.resolve(nil)
+			if bad != nil || err != nil {
+				return bad, nil, err
+			}
+			var rc store.RunContext
+			if json.Unmarshal(c.run.Context, &rc) != nil || rc.Task == 0 {
+				return toolErr("this run has no task from the owner")
+			}
+			sum := strings.TrimSpace(in.Summary)
+			if sum == "" {
+				return toolErr("summary is required: say what you added and what the runs found")
+			}
+			sum = store.Clip(sum, maxTaskSummary)
+			err = lt.st.CloseLeadTask(rc.Task, store.TaskDone, sum, time.Now().UTC())
+			if errors.Is(err, store.ErrNotFound) {
+				return toolErr("the task is not open any more: it was already reported, or the owner took it back")
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := lt.log(c, "task_done", "", sum); err != nil {
+				return nil, nil, err
+			}
+			return text("reported")
 		})
 
 	mcp.AddTool(s, &mcp.Tool{Name: "child_run",

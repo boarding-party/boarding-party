@@ -185,6 +185,18 @@ CREATE TABLE IF NOT EXISTS lead_log (
   created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS lead_log_lead ON lead_log(lead, created);
+-- A task the owner gave the project's built-in lead. state is open, done,
+-- stopped or cancelled; sessions counts the lead runs started for it.
+CREATE TABLE IF NOT EXISTS lead_tasks (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  text     TEXT NOT NULL,
+  by       TEXT NOT NULL DEFAULT '',
+  state    TEXT NOT NULL,
+  summary  TEXT NOT NULL DEFAULT '',
+  sessions INTEGER NOT NULL DEFAULT 0,
+  created  INTEGER NOT NULL,
+  finished INTEGER NOT NULL DEFAULT 0
+);
 -- What a run's browser logged: console errors and warnings, uncaught
 -- exceptions and failed requests, as the worker saw them over CDP.
 CREATE TABLE IF NOT EXISTS console (

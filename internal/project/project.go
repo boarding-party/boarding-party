@@ -64,6 +64,10 @@ type Project struct {
 	// APIs are services the director may read for a run, with a key the
 	// run never holds, to check what a persona's actions caused. Optional.
 	APIs []API `json:"apis,omitempty"`
+	// Lead holds the limits of the project's built-in lead (dailyBudget,
+	// dailyRuns, maxChildren). Optional: unset limits are the defaults, and
+	// its daily budget is then the project's.
+	Lead *Lead `json:"lead,omitempty"`
 }
 
 // Time zone and budget defaults and bounds.
@@ -353,6 +357,9 @@ func (p Project) validate() error {
 		return err
 	}
 	if err := p.normaliseAPIs(); err != nil {
+		return err
+	}
+	if err := p.normaliseLead(); err != nil {
 		return err
 	}
 	seen := map[string]bool{}

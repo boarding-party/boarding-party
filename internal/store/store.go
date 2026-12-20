@@ -97,6 +97,8 @@ type RunContext struct {
 	Verify *ContextVerify `json:"verify,omitempty"`
 	// Reason is why a lead run woke (kind "lead").
 	Reason string `json:"reason,omitempty"`
+	// Task is the owner's task a built-in lead's run works on (kind "lead").
+	Task int64 `json:"task,omitempty"`
 	// Replay is the failed replay a copilot run decides about (kind
 	// "replay_failed").
 	Replay *ContextReplay `json:"replay,omitempty"`

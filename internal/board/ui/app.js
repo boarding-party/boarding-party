@@ -9,6 +9,7 @@ import { html, api, directorDown, confirmDialog, DialogHost, parseTime, sameDay,
 import { BugsPage, IssuePage, openCount } from './bugs.js';
 import { ProjectPage } from './project.js';
 import { LeadPage, leadHref } from './leads.js';
+import { BUILTIN_LEAD, hasBuiltinLead } from './lead-rules.js';
 import { Coverage, LEAD_STORY, isLead } from './coverage.js';
 import { ConsoleCard, ConsoleBefore, fenced } from './console.js';
 import { Timeline } from './timeline.js';
@@ -237,23 +238,28 @@ function App() {
   // The personas each lead made live beside the project, not in it.
   const [children, setChildren] = useState({}); // lead name -> live children
   const leads = ((project && project.roles) || []).flatMap((r) => (r.personas || []).filter(isLead).map((p) => p.name));
+  const builtin = hasBuiltinLead(project);
+  const [openTasks, setOpenTasks] = useState(0);
   usePoll(async (stale) => {
     const next = {};
-    for (const n of leads) {
+    let open = 0;
+    for (const n of builtin ? [BUILTIN_LEAD, ...leads] : leads) {
       try {
         const d = await api(`api/leads/${encodeURIComponent(n)}`);
         next[n] = (d.children || []).filter((c) => !c.stopped);
+        if (d.builtin) open = (d.tasks || []).filter((t) => t.state === 'open').length;
       } catch (_) { /* optional: cards and coverage just lose "made by" */ }
     }
     if (stale()) return null;
     setChildren(next);
+    setOpenTasks(open);
     return SIDEBAR_POLL_MS;
-  }, [route.page, leads.join('\n')]);
+  }, [route.page, builtin, leads.join('\n')]);
   const full = withChildren(project, children);
 
   return html`
     <div class=${'app' + (route.page === 'run' ? ' studio-mode' : '')}>
-      ${route.page === 'run' ? null : html`<${Sidebar} route=${route} project=${project} runs=${runs} leads=${leads} children=${children} />`}
+      ${route.page === 'run' ? null : html`<${Sidebar} route=${route} project=${project} runs=${runs} leads=${leads} children=${children} builtin=${builtin} openTasks=${openTasks} />`}
       <main>
         ${route.page === 'run' ? null : html`<${RunStrip} director=${director} active=${active} status=${status} onChange=${loadRuns} />`}
         ${route.page === 'run' ? html`<${RunPage} key=${route.id} id=${route.id} onChange=${loadRuns} />`
@@ -262,7 +268,7 @@ function App() {
           : route.page === 'inbox' ? html`<${InboxPage} names=${[...new Set(allPersonas(project).map((p) => p.name))]} />`
           : route.page === 'bugs' ? html`<${BugsPage} />`
           : route.page === 'issue' ? html`<${IssuePage} key=${route.id} id=${route.id} />`
-          : route.page === 'lead' ? html`<${LeadPage} key=${route.id} name=${route.id} />`
+          : route.page === 'lead' ? html`<${LeadPage} key=${route.id} name=${route.id} runs=${runs} status=${status} queue=${queue} />`
           : route.page === 'journeys' ? html`<${JourneysPage} project=${project} />`
           : route.page === 'journey' ? html`<${JourneyPage} key=${route.id} id=${route.id} />`
           : html`<${RunsPage} project=${full} projectErr=${projectErr} runs=${runs} runsErr=${runsErr}
@@ -281,7 +287,7 @@ function withChildren(project, children) {
   return extra.length ? { ...project, roles: [...(project.roles || []), ...extra] } : project;
 }
 
-function Sidebar({ route, project, runs, leads, children }) {
+function Sidebar({ route, project, runs, leads, children, builtin, openTasks }) {
   const on = (p) => (route.page === p || (p === 'runs' && route.page === 'run') || (p === 'bugs' && route.page === 'issue')
     || (p === 'journeys' && route.page === 'journey') ? 'on' : '');
   const [open, setOpen] = useState(null);
@@ -304,6 +310,7 @@ function Sidebar({ route, project, runs, leads, children }) {
         : project || project === null ? html`<div class="proj">${project && project.name ? project.name : 'Not set up yet'}<small><a href="#/setup" style="color:inherit">Set up the site and stories</a></small></div>`
         : null}
       <nav aria-label="Main">
+        ${builtin ? html`<a href=${leadHref(BUILTIN_LEAD)} class=${route.page === 'lead' && route.id === BUILTIN_LEAD ? 'on' : ''}>Lead ${openTasks ? html`<span class="count" title=${openTasks === 1 ? 'A task is open' : openTasks + ' tasks are open'}>${openTasks}</span>` : null}</a>` : null}
         <a href="#/runs" class=${on('runs')}>Runs ${runs ? html`<span class="count">${runs.length}</span>` : null}${needLogin ? html`<span class="count need" title=${needLogin === 1 ? 'A run is waiting for a login' : needLogin + ' runs are waiting for a login'}>${needLogin} login</span>` : null}</a>
         <a href="#/journeys" class=${on('journeys')}>Journeys</a>
         <a href="#/bugs" class=${on('bugs')}>Bugs ${open ? html`<span class="count" title="Open bugs">${open}</span>` : null}</a>
