@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/boarding-party/boardingparty/internal/artifacts"
 	"github.com/boarding-party/boardingparty/internal/project"
@@ -70,16 +71,21 @@ func TestAPIGetStaysUnderTheDeclaredAddress(t *testing.T) {
 	called := false
 	svc := apiSvc(t, func(*http.Request) (*http.Response, error) { called = true; return answer(200, "{}"), nil })
 	for name, c := range map[string]struct{ api, path string }{
-		"unknown API":        {"other", "/x"},
-		"no leading slash":   {"market", "items"},
-		"another host":       {"market", "//evil.example/x"},
-		"a whole URL":        {"market", "https://evil.example/x"},
-		"up a level":         {"market", "/../admin"},
-		"up a level, hidden": {"market", "/%2e%2e/admin"},
-		"backslash":          {"market", `/\evil.example`},
-		"a fragment":         {"market", "/x#y"},
-		"too long":           {"market", "/" + strings.Repeat("a", maxAPIPath)},
-		"a line break":       {"market", "/x\r\nHost: evil"},
+		"unknown API":            {"other", "/x"},
+		"no leading slash":       {"market", "items"},
+		"another host":           {"market", "//evil.example/x"},
+		"a whole URL":            {"market", "https://evil.example/x"},
+		"up a level":             {"market", "/../admin"},
+		"up a level, hidden":     {"market", "/%2e%2e/admin"},
+		"backslash":              {"market", `/\evil.example`},
+		"up, with a parameter":   {"market", "/..;/admin"},
+		"here, with a parameter": {"market", "/.;x=1/admin"},
+		"up, encoded twice":      {"market", "/%252e%252e/admin"},
+		"a slash, encoded twice": {"market", "/a%252fb"},
+		"an encoded slash":       {"market", "/a%2f..%2fadmin"},
+		"a fragment":             {"market", "/x#y"},
+		"too long":               {"market", "/" + strings.Repeat("a", maxAPIPath)},
+		"a line break":           {"market", "/x\r\nHost: evil"},
 	} {
 		if _, err := svc.APIGet(context.Background(), "tok-r1", c.api, c.path, t0); err == nil {
 			t.Errorf("%s: called", name)
@@ -173,5 +179,60 @@ func TestRunWithAPICheckRecordsNoJourney(t *testing.T) {
 		SelfReplay: ReplayResult{Status: "passed"}})
 	if err == nil || !strings.Contains(err.Error(), "api_get") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A run that checked an API can't replace a live journey's code either: the
+// new revision would replay without the check.
+func TestRunWithAPICheckRevisesNoJourney(t *testing.T) {
+	svc := apiSvc(t, func(*http.Request) (*http.Response, error) { return answer(200, "{}"), nil })
+	code := "export default async function journey() {}"
+	if _, _, err := svc.Store.AddRevision("ann", "checkout", store.Revision{Kind: store.RevisionFull, Code: code, Reason: "r", RunID: "r0", Created: t0},
+		store.Decision{Kind: "recorded", Reason: "r", Actor: store.ActorModel, Created: t0}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.APIGet(context.Background(), "tok-r1", "market", "/x", t0); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.DecideJourney("tok-r1", Decide{Kind: DecideWeakness, Reason: "sturdier", Code: code, SelfReplay: ReplayResult{Status: "passed"}})
+	if err == nil || !strings.Contains(err.Error(), "api_get") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// One API that answers slowly holds up no other run's check.
+func TestASlowAPICheckBlocksNoOtherRun(t *testing.T) {
+	hold, entered := make(chan struct{}), make(chan struct{}, 1)
+	svc := apiSvc(t, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/v2/slow" {
+			entered <- struct{}{}
+			<-hold
+		}
+		return answer(200, "{}"), nil
+	})
+	seed(t, svc, "r2", store.RunRunning, "s2", 0)
+	done := make(chan error, 1)
+	go func() { _, err := svc.APIGet(context.Background(), "tok-r1", "market", "/slow", t0); done <- err }()
+	<-entered
+	quick := make(chan error, 1)
+	go func() { _, err := svc.APIGet(context.Background(), "tok-r2", "market", "/quick", t0); quick <- err }()
+	select {
+	case err := <-quick:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("another run's check waited for the slow one")
+	}
+	// The slow call holds its place in the run's count while it is out.
+	if checks, _ := svc.APIChecks("r1"); len(checks) != 1 {
+		t.Fatalf("checks while calling: %+v", checks)
+	}
+	close(hold)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if checks, _ := svc.APIChecks("r1"); len(checks) != 1 || checks[0].Status != 200 {
+		t.Fatalf("checks after: %+v", checks)
 	}
 }

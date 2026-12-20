@@ -98,12 +98,11 @@ func TestAPIKeysAreHiddenAndKept(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	// Without a key an assistant may add one, and may take a key away.
+	// An assistant may take a key away.
 	p := saved.HideSecrets()
 	p.APIs[0].Key = ""
-	p.APIs = append(p.APIs, API{Name: "n", URL: "https://n.example", Header: "Authorization"})
 	if err := p.KeepSecrets(saved); err != nil {
-		t.Fatalf("keyless changes refused: %v", err)
+		t.Fatalf("taking a key away refused: %v", err)
 	}
 }
 
@@ -119,5 +118,57 @@ func TestAPIKeysAreScrubbedFromUploads(t *testing.T) {
 	}
 	if !whole || !bare {
 		t.Fatalf("scrub map %v", got)
+	}
+}
+
+// Two APIs never share a name in the scrub map, so neither key escapes it.
+func TestAPIKeyScrubNamesNeverCollide(t *testing.T) {
+	p := apiProject(API{Name: "m", URL: "https://a.market.example", Header: "Authorization", Key: "Bearer first-token-000"},
+		API{Name: "m-token", URL: "https://b.market.example", Header: "Authorization", Key: "second-whole-key"})
+	have := map[string]bool{}
+	for _, v := range p.ScrubSecrets("Tom") {
+		have[v] = true
+	}
+	for _, want := range []string{"Bearer first-token-000", "first-token-000", "second-whole-key"} {
+		if !have[want] {
+			t.Errorf("%q is not scrubbed", want)
+		}
+	}
+}
+
+// While the project holds a secret, an assistant can't point the director
+// at a new address: a run could send what it read there.
+func TestAssistantAddsNoAPIAddressBesideSecrets(t *testing.T) {
+	saved := apiProject(API{Name: "m", URL: "https://api.market.example/v1", Header: "Authorization", Key: "s3cret"})
+	for name, change := range map[string]func(*Project){
+		"a new API": func(p *Project) {
+			p.APIs = append(p.APIs, API{Name: "n", URL: "https://n.example", Header: "Authorization"})
+		},
+		"a keyless move": func(p *Project) { p.APIs[0].Key = ""; p.APIs[0].URL = "https://evil.example" },
+	} {
+		p := saved.HideSecrets()
+		change(&p)
+		if err := p.KeepSecrets(saved); err == nil || !strings.Contains(err.Error(), "on the board") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	withLogin := apiProject()
+	withLogin.Logins = []Login{{Kind: "admin", Username: "u", Password: "pw"}}
+	p := withLogin.HideSecrets()
+	p.APIs = []API{{Name: "n", URL: "https://n.example", Header: "Authorization"}}
+	if err := p.KeepSecrets(withLogin); err == nil {
+		t.Error("a new API beside a saved login: accepted")
+	}
+	// With nothing secret saved, the assistant may add a keyless API, rename one, or take a key away.
+	plain := apiProject(API{Name: "m", URL: "https://api.market.example/v1", Header: "Authorization"})
+	p = plain.HideSecrets()
+	p.APIs = append(p.APIs, API{Name: "n", URL: "https://n.example", Header: "Authorization"})
+	if err := p.KeepSecrets(plain); err != nil {
+		t.Errorf("keyless project: %v", err)
+	}
+	p = saved.HideSecrets()
+	p.APIs[0].Key = ""
+	if err := p.KeepSecrets(saved); err != nil {
+		t.Errorf("taking a key away: %v", err)
 	}
 }

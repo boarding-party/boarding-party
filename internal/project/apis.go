@@ -119,10 +119,21 @@ func (p Project) apiKeySecrets(out map[string]string) {
 		if a.Key == "" {
 			continue
 		}
-		name := "BP_API_KEY_" + strings.ToUpper(strings.ReplaceAll(a.Name, "-", "_"))
-		out[name] = a.Key
+		// Two prefixes, so no API's token shares a name with another's key.
+		name := strings.ToUpper(strings.ReplaceAll(a.Name, "-", "_"))
+		out["BP_API_KEY_"+name] = a.Key
 		if i := strings.LastIndexByte(a.Key, ' '); i >= 0 && len(a.Key)-i > 8 {
-			out[name+"_TOKEN"] = a.Key[i+1:]
+			out["BP_API_TOKEN_"+name] = a.Key[i+1:]
 		}
 	}
+}
+
+// hasAPIKey reports whether any API has a key.
+func (p Project) hasAPIKey() bool {
+	for _, a := range p.APIs {
+		if a.Key != "" {
+			return true
+		}
+	}
+	return false
 }

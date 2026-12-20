@@ -43,8 +43,9 @@ func (p Project) HideSecrets() Project {
 // refuses any other owner password: those are set on the board, never by an
 // assistant. A saved password goes back only to the account and site it was
 // set for (a login by kind and username, the site password by site and
-// username, a persona's from its current login), and while any is saved the
-// assistant can't add sites or hosts, where personas would type or send it.
+// username, a persona's from its current login, an API key by name, URL and
+// header), and while any is saved the assistant can't add sites, hosts or
+// API addresses, where personas would type or send it.
 func (p *Project) KeepSecrets(saved Project) error {
 	const where = "set passwords on the board (Project page), not through the assistant"
 	if len(saved.Logins) > 0 || saved.SiteAuth != nil {
@@ -72,6 +73,19 @@ func (p *Project) KeepSecrets(saved Project) error {
 			return fmt.Errorf("site password: %s", where)
 		}
 		a.Password = old.Password
+	}
+	// The director reads an API's address for a run, from outside the run's
+	// network fence: beside a saved secret, a new address is a way out for it.
+	if len(saved.Logins) > 0 || saved.SiteAuth != nil || saved.hasAPIKey() {
+		known := map[string]bool{}
+		for _, a := range saved.APIs {
+			known[a.URL] = true
+		}
+		for _, a := range p.APIs {
+			if base, err := apiBase(a.URL); err != nil || !known[base] {
+				return fmt.Errorf("API %q: the project has saved passwords or keys, so add APIs and change their URLs on the board (Project page), not through the assistant", a.Name)
+			}
+		}
 	}
 	// An API key goes back only to the address and header it was saved
 	// for: anywhere else, the director would send it to a stranger.

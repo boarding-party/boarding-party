@@ -60,7 +60,7 @@ type APICheck struct {
 	Error  string    `json:"error,omitempty"`
 }
 
-var apiMu sync.Mutex // one check at a time: the list is read, then written
+var apiMu sync.Mutex // guards each read-then-write of a list of checks; never held during a call
 
 // APIGet reads path under the named API for the AI run holding token. path
 // starts with a slash and may carry a query; it can't leave the API's URL.
@@ -84,34 +84,56 @@ func (s *Service) APIGet(ctx context.Context, token, name, path string, now time
 	if err != nil {
 		return APIResponse{}, err
 	}
-	apiMu.Lock()
-	defer apiMu.Unlock()
-	done, err := s.APIChecks(r.ID)
-	if err != nil {
-		return APIResponse{}, err
-	}
-	if len(done) >= maxAPICalls {
-		return APIResponse{}, fmt.Errorf("a run makes at most %d API checks", maxAPICalls)
-	}
-	secrets := p.ScrubSecrets(r.Persona)
 	check := APICheck{At: now.UTC(), API: a.Name, Path: path}
 	if len(check.Path) > maxAPIPathShown {
 		check.Path = strings.ToValidUTF8(check.Path[:maxAPIPathShown], "") + "…"
 	}
-	res, callErr := s.apiCall(ctx, a, target, secrets)
+	// The call takes its place in the run's list first, so calls made at
+	// once can't pass the limit; the lock is not held while the API answers.
+	slot, err := s.editAPIChecks(r.ID, func(done []APICheck) ([]APICheck, error) {
+		if len(done) >= maxAPICalls {
+			return nil, fmt.Errorf("a run makes at most %d API checks", maxAPICalls)
+		}
+		return append(done, check), nil
+	})
+	if err != nil {
+		return APIResponse{}, err
+	}
+	res, callErr := s.apiCall(ctx, a, target, p.ScrubSecrets(r.Persona))
 	if callErr != nil {
 		check.Error = callErr.Error()
 	} else {
 		check.Status, check.Bytes = res.Status, len(res.Body)
 	}
-	b, err := json.Marshal(append(done, check))
-	if err != nil {
-		return APIResponse{}, err
-	}
-	if _, err := s.Artifacts.Put(r.ID, APIChecksName, bytes.NewReader(b)); err != nil {
+	if _, err := s.editAPIChecks(r.ID, func(done []APICheck) ([]APICheck, error) {
+		if slot-1 < len(done) {
+			done[slot-1] = check
+		}
+		return done, nil
+	}); err != nil {
 		return APIResponse{}, err
 	}
 	return res, callErr
+}
+
+// editAPIChecks changes the run's list of checks under the lock and returns
+// its new length.
+func (s *Service) editAPIChecks(runID string, edit func([]APICheck) ([]APICheck, error)) (int, error) {
+	apiMu.Lock()
+	defer apiMu.Unlock()
+	done, err := s.APIChecks(runID)
+	if err != nil {
+		return 0, err
+	}
+	if done, err = edit(done); err != nil {
+		return 0, err
+	}
+	b, err := json.Marshal(done)
+	if err != nil {
+		return 0, err
+	}
+	_, err = s.Artifacts.Put(runID, APIChecksName, bytes.NewReader(b))
+	return len(done), err
 }
 
 // apiCall makes the request and returns the answer with every secret
@@ -178,8 +200,15 @@ func apiTarget(a project.API, path string) (string, error) {
 	if err != nil || ref.Scheme != "" || ref.Host != "" || ref.User != nil || ref.Opaque != "" {
 		return "", bad
 	}
-	for _, seg := range strings.Split(ref.Path, "/") { // decoded: %2e%2e is ".." here
-		if seg == ".." || seg == "." || strings.ContainsAny(seg, "/\\") {
+	// ref.Path is decoded once: %2e%2e is ".." here. A "%" still in it is a
+	// second layer of encoding, which some servers decode again.
+	if strings.Contains(ref.Path, "%") {
+		return "", bad
+	}
+	for _, seg := range strings.Split(ref.Path, "/") {
+		// Some servers drop a ";parameter" before they resolve dots.
+		name, _, _ := strings.Cut(seg, ";")
+		if name == ".." || name == "." || strings.ContainsAny(seg, "/\\") {
 			return "", bad
 		}
 	}

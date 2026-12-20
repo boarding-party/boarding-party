@@ -75,12 +75,8 @@ func (s *Service) SaveJourney(token string, in SaveJourney) (store.Revision, err
 	if err != nil {
 		return store.Revision{}, err
 	}
-	// A replay has no model and no director tools, so it can't repeat an
-	// API check: a journey of this run would pass without checking.
-	if checks, err := s.APIChecks(r.ID); err != nil {
+	if err := s.noAPIChecks(r.ID); err != nil {
 		return store.Revision{}, err
-	} else if len(checks) > 0 {
-		return store.Revision{}, errors.New("this run checked an API with api_get, which a replay can't repeat: save no journey, and call journey_decision with kind " + DecisionNotRecorded + " and that reason")
 	}
 	if err := checkText(in.Code, in.Reason); err != nil {
 		return store.Revision{}, err
@@ -263,6 +259,9 @@ func (s *Service) DecideJourney(token string, in Decide) (store.Decision, error)
 		}
 		return d, nil
 	}
+	if err := s.noAPIChecks(r.ID); err != nil {
+		return store.Decision{}, err
+	}
 	if err := checkJourneyCode(in.Code); err != nil {
 		return store.Decision{}, err
 	}
@@ -283,6 +282,20 @@ func (s *Service) DecideJourney(token string, in Decide) (store.Decision, error)
 		return d, err
 	}
 	return ds[0], nil
+}
+
+// noAPIChecks refuses a journey revision from a run that checked an API. A
+// replay has no model and no director tools, so it can't repeat the check:
+// the journey would pass without checking.
+func (s *Service) noAPIChecks(runID string) error {
+	checks, err := s.APIChecks(runID)
+	if err != nil {
+		return err
+	}
+	if len(checks) > 0 {
+		return errors.New("this run checked an API with api_get, which a replay can't repeat: save no journey code, and call journey_decision with kind " + DecisionNotRecorded + " and that reason")
+	}
+	return nil
 }
 
 // checkJourneyCode refuses empty code and code holding what looks like a
