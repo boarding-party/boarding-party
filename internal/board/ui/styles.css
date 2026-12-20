@@ -222,6 +222,8 @@ dialog.confirm p { margin: 0 0 14px; font-size: 14px; }
 .btn.danger-solid { background: var(--bad); border-color: var(--bad); color: #fff; }
 
 /* project sections: one draft, a page per section, Save beside the section list */
+/* wide screens give the sections half as much again as the old 880px column */
+.page.editor { max-width: 1620px; }
 .projgrid { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 14px; }
 .subnav { position: sticky; top: 63px; display: flex; flex-direction: column; gap: 1px; }
 .subnav a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; color: var(--ink); font-size: 13px; }
