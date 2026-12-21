@@ -518,3 +518,19 @@ func TestLeadAskAfterOwnerSaidNo(t *testing.T) {
 		t.Fatalf("other limit refused: %s", text)
 	}
 }
+
+// TestChildStoriesCannotAuthoriseSecurity locks consent as owner-only: a lead
+// (an agent, which site content can prompt-inject) must never be able to mark
+// a child's story a security check. Only the human owner can, through the
+// board or the owner MCP.
+func TestChildStoriesCannotAuthoriseSecurity(t *testing.T) {
+	out, msg := checkStories([]storyArgs{{Name: "poke", Goal: "open another customer's report"}})
+	if msg != "" {
+		t.Fatalf("checkStories: %s", msg)
+	}
+	for _, st := range out {
+		if st.Security {
+			t.Fatalf("a lead-created story carries Security: %+v", st)
+		}
+	}
+}
