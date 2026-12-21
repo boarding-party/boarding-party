@@ -45,7 +45,7 @@ function leadToJSON(l) {
   return out;
 }
 const newTrigger = (kind = '') => ({ kind, from: '', subject: '', keywords: [], linkHost: '', title: '', lead: '2' });
-const newStory = () => ({ id: nid(), name: '', goal: '', model: '', handoffs: [], trigger: newTrigger(), freshBrowser: false, replay: true });
+const newStory = () => ({ id: nid(), name: '', goal: '', model: '', handoffs: [], trigger: newTrigger(), freshBrowser: false, security: false, replay: true });
 
 // leadMinutes turns a Go duration such as "5m" or "1h30m" into minutes for
 // the editor; an empty lead is the director's default of 2.
@@ -132,7 +132,7 @@ export function fromProject(p) {
         lead: leadFromProject(pe.lead),
         login: pe.login || '', // carried, not edited
       })),
-      stories: (r.stories || []).map((s) => ({ id: nid(), name: s.name || '', goal: s.goal || '', model: s.model || '', handoffs: s.handoffs || [], trigger: triggerFromProject(s.trigger), freshBrowser: !!s.freshBrowser, replay: s.replay !== false })),
+      stories: (r.stories || []).map((s) => ({ id: nid(), name: s.name || '', goal: s.goal || '', model: s.model || '', handoffs: s.handoffs || [], trigger: triggerFromProject(s.trigger), freshBrowser: !!s.freshBrowser, security: !!s.security, replay: s.replay !== false })),
     })),
   };
   const ids = new Map();
@@ -229,7 +229,7 @@ export function toJSON(d) {
       stories: r.stories.map((s) => {
         const h = handoffs(s);
         const t = triggerToJSON(s.trigger);
-        return { name: s.name.trim(), goal: s.goal.trim(), ...(s.model ? { model: s.model } : {}), ...(h.length ? { handoffs: h } : {}), ...(t ? { trigger: t } : {}), ...(s.freshBrowser ? { freshBrowser: true } : {}), ...(s.replay ? {} : { replay: false }) };
+        return { name: s.name.trim(), goal: s.goal.trim(), ...(s.model ? { model: s.model } : {}), ...(h.length ? { handoffs: h } : {}), ...(t ? { trigger: t } : {}), ...(s.freshBrowser ? { freshBrowser: true } : {}), ...(s.security ? { security: true } : {}), ...(s.replay ? {} : { replay: false }) };
       }),
     })),
   };
@@ -977,6 +977,11 @@ function StoryRow({ story, targets, onChange, onRemove }) {
         <input type="checkbox" checked=${story.freshBrowser}
           onChange=${(e) => { const v = e.currentTarget.checked; onChange((s) => { s.freshBrowser = v; }); }} />
         <span>Start with an empty browser <span class="hint">For a first visit. Otherwise the persona keeps its cookies and site data from its last run, like a person coming back.</span></span>
+      </label>
+      <label class="check">
+        <input type="checkbox" checked=${story.security}
+          onChange=${(e) => { const v = e.currentTarget.checked; onChange((s) => { s.security = v; }); }} />
+        <span>Security check <span class="hint">You authorise runs of this story to probe your listed sites: try to reach data and pages that should be out of reach, and try odd input. They stay on your sites, change nothing that is not their own, and never bypass a CAPTCHA.</span></span>
       </label>
       <label class="check">
         <input type="checkbox" checked=${story.replay}

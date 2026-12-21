@@ -31,4 +31,5 @@ test('storyOptionsSummary is empty for defaults and names what differs', () => {
   assert.equal(storyOptionsSummary({ ...base, trigger: { kind: 'calendar' }, freshBrowser: true, replay: false }),
     'starts on a calendar event · empty browser · no replays');
   assert.equal(storyOptionsSummary({ ...base, model: 'custom-model' }), 'custom-model');
+  assert.equal(storyOptionsSummary({ ...base, security: true }), 'security check');
 });

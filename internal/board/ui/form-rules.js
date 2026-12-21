@@ -39,6 +39,7 @@ export function storyOptionsSummary(story) {
   if (story.trigger.kind === 'message') out.push('starts on an email');
   if (story.trigger.kind === 'calendar') out.push('starts on a calendar event');
   if (story.freshBrowser) out.push('empty browser');
+  if (story.security) out.push('security check');
   if (!story.replay) out.push('no replays');
   return out.join(' · ');
 }

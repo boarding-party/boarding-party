@@ -102,3 +102,16 @@ func TestLeadPromptAsksInsteadOfStuck(t *testing.T) {
 		}
 	}
 }
+
+func TestRunPromptAuthorisesSecurityCheck(t *testing.T) {
+	p := Prompt(store.Run{})
+	for _, want := range []string{
+		"story.security",
+		"the owner has authorised you",
+		"only the listed sites",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("prompt lacks security-check authorisation %q", want)
+		}
+	}
+}

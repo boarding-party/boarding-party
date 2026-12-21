@@ -226,7 +226,7 @@ type (
 	}
 	storyUpsertArgs struct {
 		Role  string         `json:"role" jsonschema:"the role whose personas try the story"`
-		Story map[string]any `json:"story" jsonschema:"a story as in project YAML: name, goal (plain words, never click steps), and optionally trigger, handoffs, freshBrowser, replay, model. Replaces the role's story of that name, or adds it"`
+		Story map[string]any `json:"story" jsonschema:"a story as in project YAML: name, goal (plain words, never click steps), and optionally trigger, handoffs, freshBrowser, security (owner authorises probing the listed sites for access-control and input flaws), replay, model. Replaces the role's story of that name, or adds it"`
 	}
 	storyRemoveArgs struct {
 		Role string `json:"role" jsonschema:"the role"`

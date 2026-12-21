@@ -241,6 +241,11 @@ type Story struct {
 	// FreshBrowser starts every run of this story with an empty browser
 	// instead of the persona's saved cookies and site storage.
 	FreshBrowser bool `json:"freshBrowser,omitempty"`
+	// Security marks this story as an authorised security check: the owner
+	// permits runs to probe the listed sites for access-control and
+	// input-handling flaws. The run prompt loosens persona politeness only
+	// when it is set; the site and host limits still hold.
+	Security bool `json:"security,omitempty"`
 	// Replay false keeps scheduled runs of this story AI runs even when it
 	// has a live journey. Unset is true.
 	Replay *bool `json:"replay,omitempty"`

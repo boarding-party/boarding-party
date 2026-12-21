@@ -90,6 +90,9 @@ type handoffInfo struct {
 type story struct {
 	Name string `json:"name"`
 	Goal string `json:"goal"`
+	// Security is true when the owner marked this story an authorised
+	// security check; the run prompt lets such a run probe the listed sites.
+	Security bool `json:"security,omitempty"`
 	// Handoffs are the stories this one may wait for in finish_run.
 	Handoffs []handoffInfo `json:"handoffs"`
 }
@@ -401,6 +404,7 @@ func newServer(svc *runs.Service, st *store.Store, directorURL, token string, ma
 				for _, sy := range role.Stories {
 					if sy.Name == r.Story {
 						a.Story.Goal = sy.Goal
+						a.Story.Security = sy.Security
 						for _, h := range sy.Handoffs {
 							hi := handoffInfo{Role: h.Role, Story: h.Story}
 							if t, ok := p.FindStory(h.Role, h.Story); ok {

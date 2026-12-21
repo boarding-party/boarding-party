@@ -807,3 +807,43 @@ func TestCalendarListCapsRows(t *testing.T) {
 		t.Fatalf("got %d rows, first %v", len(got), got[0])
 	}
 }
+
+func TestNextAssignmentCarriesSecurityFlag(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "bp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	p := project.Project{Name: "p", Sites: []string{"https://x.test"}, Roles: []project.Role{{
+		Name:     "buyer",
+		Personas: []project.Persona{{Name: "ann", Identity: map[string]string{"email": "ann@example.test"}}},
+		Stories:  []project.Story{{Name: "probe", Goal: "try to open another customer's report", Security: true}},
+	}}}
+	if err := st.PutProject(p); err != nil {
+		t.Fatal(err)
+	}
+	svc := &runs.Service{Store: st, Artifacts: artifacts.NewFS(t.TempDir(), 1024), Launcher: &fakeLauncher{}}
+	run, err := svc.Start(context.Background(), "ann", "probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(svc, st, director, nil))
+	t.Cleanup(srv.Close)
+	cs := connect(t, srv, run.Token)
+	text, isErr := call(t, cs, "next_assignment", nil)
+	if isErr {
+		t.Fatalf("error: %s", text)
+	}
+	var got struct {
+		Story struct {
+			Name     string `json:"name"`
+			Security bool   `json:"security"`
+		} `json:"story"`
+	}
+	if err := json.Unmarshal([]byte(text), &got); err != nil {
+		t.Fatalf("%v: %s", err, text)
+	}
+	if got.Story.Name != "probe" || !got.Story.Security {
+		t.Errorf("assignment story: %+v", got.Story)
+	}
+}
