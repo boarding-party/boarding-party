@@ -30,7 +30,7 @@ func costRun(t *testing.T, svc *Service, id string, usd float64, running bool, s
 
 func TestGateReservesRunsUnderWay(t *testing.T) {
 	svc, _ := newSvc(t) // budget $5
-	now := time.Now()
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	// Yesterday's finished runs say a run costs about $1.
 	costRun(t, svc, "y1", 1, false, now.Add(-30*time.Hour))
 	costRun(t, svc, "y2", 1, false, now.Add(-29*time.Hour))
@@ -53,7 +53,7 @@ func TestGateReservesRunsUnderWay(t *testing.T) {
 
 func TestGateStopsRunThatWouldOverspend(t *testing.T) {
 	svc, _ := newSvc(t) // budget $5
-	now := time.Now()
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	costRun(t, svc, "y1", 2, false, now.Add(-30*time.Hour))
 	costRun(t, svc, "t1", 3.5, false, now.Add(-time.Hour))
 	// $3.50 spent today and a run costs about $2: the next one would end
@@ -65,7 +65,7 @@ func TestGateStopsRunThatWouldOverspend(t *testing.T) {
 
 func TestGateAllowsFirstRunOfTheDay(t *testing.T) {
 	svc, _ := newSvc(t) // budget $5
-	now := time.Now()
+	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	// Runs have been dear, dearer than the whole budget; the first run of
 	// the day still starts, or nothing ever would.
 	costRun(t, svc, "y1", 7, false, now.Add(-30*time.Hour))
