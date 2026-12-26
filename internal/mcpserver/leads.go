@@ -462,9 +462,11 @@ func (s *leadTools) ownChild(c leadCtx, name string) (store.Child, string, error
 // compared without case, so mail can never reach two personas.
 func (s *leadTools) nameTaken(p project.Project, name, email string) (bool, error) {
 	names, emails := map[string]bool{}, map[string]bool{}
+	var allEmails []string
 	addEmail := func(e string) {
 		if a, err := mail.ParseAddress(e); err == nil {
 			emails[strings.ToLower(a.Address)] = true
+			allEmails = append(allEmails, e)
 		}
 	}
 	for _, r := range p.Roles {
@@ -482,7 +484,24 @@ func (s *leadTools) nameTaken(p project.Project, name, email string) (bool, erro
 		names[strings.ToLower(c.Name)] = true
 		addEmail(c.Persona.Identity["email"])
 	}
-	return names[strings.ToLower(name)] || (email != "" && emails[strings.ToLower(email)]), nil
+	if names[strings.ToLower(name)] {
+		return true, nil
+	}
+	if email == "" {
+		return false, nil
+	}
+	if emails[strings.ToLower(email)] {
+		return true, nil
+	}
+	// Reject an address that could receive, or be received as, an existing
+	// persona's per-run signup variant: routing would otherwise send one
+	// persona's confirmation to the other (project.AddressMatches).
+	for _, e := range allEmails {
+		if project.VariantKin(email, e) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // canJoin says why a lead may not move a report, or "". A lead tidies only

@@ -38,11 +38,38 @@ func TestAddressMatches(t *testing.T) {
 		{"different domain", "info@ex.test", "info+x@other.test", false},
 		{"plain base needs plus not dash", "info@ex.test", "info-x@ex.test", false},
 		{"unrelated", "cast+john@ex.test", "cast+ada@ex.test", false},
+		{"digit replay variant", "info+megan@ex.test", "info+megan-123456@ex.test", true},
+		{"variant dash in remainder rejected", "info@ex.test", "info+a-b@ex.test", false},
+		{"variant dot in remainder rejected", "info@ex.test", "info+a.b@ex.test", false},
+		{"variant empty remainder rejected", "info@ex.test", "info+@ex.test", false},
+		{"variant over 20 chars rejected", "info@ex.test", "info+abcdefghijklmnopqrstu@ex.test", false},
+		{"variant 20 chars ok", "info@ex.test", "info+abcdefghijklmnopqrst@ex.test", true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := AddressMatches(tc.persona, tc.incoming); got != tc.want {
 				t.Errorf("AddressMatches(%q, %q) = %v, want %v", tc.persona, tc.incoming, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestVariantKin(t *testing.T) {
+	tests := []struct {
+		name, a, b string
+		want       bool
+	}{
+		{"tag and its run variant", "info+meg@ex.test", "info+meg-7@ex.test", true},
+		{"run variant then tag", "info+meg-7@ex.test", "info+meg@ex.test", true},
+		{"distinct siblings", "info+meg@ex.test", "info+megan@ex.test", false},
+		{"plain base and tagged child is intended", "info@ex.test", "info+megan@ex.test", false},
+		{"both plain", "info@ex.test", "info@ex.test", false},
+		{"different domain", "info+meg@ex.test", "info+meg-7@other.test", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := VariantKin(tc.a, tc.b); got != tc.want {
+				t.Errorf("VariantKin(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
 			}
 		})
 	}

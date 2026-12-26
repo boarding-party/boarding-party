@@ -188,6 +188,32 @@ func TestChildCreate(t *testing.T) {
 	}
 }
 
+// A new child whose address is a per-run signup variant of an existing child's
+// is rejected, so their signup confirmations never route to the wrong persona.
+// A merely similar sibling that is not a variant is still allowed.
+func TestChildCreateVariantCollision(t *testing.T) {
+	l := allPowers()
+	l.MaxChildren = 10
+	f := newLeadFix(t, l)
+	f.run(t, "l1", "Kate", "owner", project.LeadStory, store.RunRunning)
+	cs := connect(t, f.srv, "tok-l1")
+	mk := func(name string) (string, bool) {
+		return call(t, cs, "child_create", map[string]any{"name": name,
+			"stories": []map[string]any{{"name": "pay", "goal": "pay an invoice"}}, "reason": "r"})
+	}
+	if text, isErr := mk("Bo"); isErr { // megan+bo@x.io
+		t.Fatal(text)
+	}
+	// "Bo-7" -> megan+bo-7@x.io, which is a run variant of megan+bo@ (Bo).
+	if text, isErr := mk("Bo-7"); !isErr || !strings.Contains(text, "taken") {
+		t.Fatalf("Bo-7: %q %v, want taken", text, isErr)
+	}
+	// "Bob" -> megan+bob@x.io is not a variant of megan+bo@, so it is allowed.
+	if text, isErr := mk("Bob"); isErr {
+		t.Fatal(text)
+	}
+}
+
 func TestChildChangeAndStop(t *testing.T) {
 	f := newLeadFix(t, allPowers())
 	f.run(t, "l1", "Kate", "owner", project.LeadStory, store.RunRunning)
