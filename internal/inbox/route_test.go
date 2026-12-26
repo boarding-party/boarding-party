@@ -42,6 +42,36 @@ func TestRoute(t *testing.T) {
 	}
 }
 
+// A per-run signup address (data.plusEmail / project.SignupEmail shape) must
+// route back to the persona it was built from, and the most specific persona
+// wins when a plain mailbox and a +tag persona share a base.
+func TestRouteRunVariant(t *testing.T) {
+	p := project.Project{
+		Roles: []project.Role{{Name: "r", Personas: []project.Persona{
+			{Name: "Info", Identity: map[string]string{"email": "info@ex.test"}},
+			{Name: "Megan", Identity: map[string]string{"email": "info+megan@ex.test"}},
+		}}},
+		Inbox: &project.Inbox{AllowFrom: []string{"ex.test"}},
+	}
+	mk := func(to string) Message {
+		return Message{From: "s@ex.test", Verified: true, AuthServ: "mx.google.com", To: []string{to}}
+	}
+	tests := []struct{ name, to, persona string }{
+		{"plain base run variant", "info+9fe2@ex.test", "Info"},
+		{"plus base run variant", "info+megan-9fe2@ex.test", "Megan"},
+		{"exact plus still most specific", "info+megan@ex.test", "Megan"},
+		{"exact plain", "info@ex.test", "Info"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			persona, filtered := Route(mk(tc.to), p)
+			if persona != tc.persona || filtered != "" {
+				t.Errorf("got (%q, %q), want (%q, %q)", persona, filtered, tc.persona, "")
+			}
+		})
+	}
+}
+
 func TestRoutePrefersDelivered(t *testing.T) {
 	p := project.Project{
 		Roles: []project.Role{{Name: "r", Personas: []project.Persona{

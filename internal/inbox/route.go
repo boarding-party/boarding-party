@@ -1,9 +1,7 @@
 package inbox
 
 import (
-	"net/mail"
 	"slices"
-	"strings"
 
 	"github.com/boarding-party/boardingparty/internal/project"
 )
@@ -19,17 +17,27 @@ const (
 // the project's allow-list. The address is checked first; persona is empty when no
 // persona owns any recipient address.
 func Route(m Message, p project.Project) (persona, filtered string) {
-	owner := map[string]string{}
+	type owner struct{ name, email string }
+	var owners []owner
 	for _, r := range p.Roles {
 		for _, pe := range r.Personas {
-			if a, err := mail.ParseAddress(pe.Identity["email"]); err == nil {
-				owner[strings.ToLower(a.Address)] = pe.Name
+			if e := pe.Identity["email"]; e != "" {
+				owners = append(owners, owner{pe.Name, e})
 			}
 		}
 	}
+	// Match an incoming address to the most specific persona: an exact address
+	// or a per-run signup variant (see project.AddressMatches). The longest
+	// owner email wins, so info+megan@ beats info@ for info+megan-<run>@.
 	for _, to := range append(slices.Clone(m.Delivered), m.To...) {
-		if name, ok := owner[strings.ToLower(to)]; ok {
-			persona = name
+		best := -1
+		for i, o := range owners {
+			if project.AddressMatches(o.email, to) && (best < 0 || len(o.email) > len(owners[best].email)) {
+				best = i
+			}
+		}
+		if best >= 0 {
+			persona = owners[best].name
 			break
 		}
 	}
